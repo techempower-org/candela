@@ -64,9 +64,22 @@ fixture "$tmp/none.md" NONE
 rc=0; TESTERS_DOC="$tmp/none.md" "$script" --json 2>/dev/null || rc=$?
 [[ "$rc" == 2 ]] || fail "missing since line: exit $rc, want 2"
 
-# 5. The real doc parses, and its since is blank or a date.
+# 5. A prose mention of the label before the field does not count; the field still parses.
+fixture "$tmp/prose.md" '**Closed test at 12 since:** 2026-12-20'
+sed -i '2a\
+The line **Closed test at 12 since:** below is set by hand.' "$tmp/prose.md"
+out="$(TESTERS_DOC="$tmp/prose.md" "$script" --json)"
+[[ "$out" == '{"testers":0,"opted_in":0,"since":"2026-12-20"}' ]] || fail "prose mention: $out"
+
+# 6. Two since lines: exit 2 (which one would be the record?).
+fixture "$tmp/dup.md" '**Closed test at 12 since:** 2026-12-20'
+printf '%s\n' '**Closed test at 12 since:**' >> "$tmp/dup.md"
+rc=0; TESTERS_DOC="$tmp/dup.md" "$script" --json 2>/dev/null || rc=$?
+[[ "$rc" == 2 ]] || fail "duplicate since line: exit $rc, want 2"
+
+# 7. The real doc parses, and its since is blank or a date.
 out="$("$script" --json)"
 [[ "$out" =~ ^\{\"testers\":[0-9]+,\"opted_in\":[0-9]+,\"since\":(null|\"[0-9]{4}-[0-9]{2}-[0-9]{2}\")\}$ ]] \
   || fail "real doc ($realdoc): $out"
 
-echo "ok: 5 cases"
+echo "ok: 7 cases"

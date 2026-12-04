@@ -26,11 +26,16 @@ if ! grep -q '<!-- testers:start -->' "$doc" || ! grep -q '<!-- testers:end -->'
 fi
 
 since_label='**Closed test at 12 since:**'
-since_line="$(grep -m1 -F -- "$since_label" "$doc" || true)"
-if [[ -z "$since_line" || "${since_line:0:${#since_label}}" != "$since_label" ]]; then
+since_re='^\*\*Closed test at 12 since:\*\*'   # the label at the start of a line; prose mentions elsewhere do not count
+since_n="$(grep -c -- "$since_re" "$doc" || true)"
+if [[ "$since_n" -eq 0 ]]; then
   echo "testers-count: '$since_label' line missing in $doc" >&2
   exit 2
+elif [[ "$since_n" -gt 1 ]]; then
+  echo "testers-count: '$since_label' appears $since_n times in $doc, want one" >&2
+  exit 2
 fi
+since_line="$(grep -m1 -- "$since_re" "$doc")"
 since="${since_line:${#since_label}}"
 since="${since#"${since%%[![:space:]]*}"}"   # trim leading whitespace
 since="${since%"${since##*[![:space:]]}"}"   # trim trailing whitespace
