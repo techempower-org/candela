@@ -8,7 +8,7 @@ description: Help test Candela, TechEMPOWER's free Android app that reads books,
 
 Candela is a free Android app from TechEMPOWER, a nonprofit that closes the digital divide for low-income individuals and families. It reads text aloud like an audiobook. Pick a free book from Project Gutenberg, a public-domain recording from LibriVox, a Wikipedia article, or a PDF on your phone, and Candela reads it to you in a natural voice that runs on the phone itself: no cloud, no API keys, nothing to pay. You don't need to sign in to start listening; sync and the other sign-ins are optional. You need Android 8.0 or newer, and an internet connection to browse and to download a voice the first time. After that, the chapters and voices stay on your phone.
 
-**Status** (Play Console, read 2026-11-03): closed testing track **Alpha**, release 279 (v1.16.0). The testers list holds 15 people and **4 have opted in**. Goal: **12 opted in**, then 14 days in a row.
+**Status** (Play Console, read 2026-12-04): closed testing track **Alpha**, release 279 (v1.16.0). The testers list holds 15 people and **6 have opted in** (4 on 2026-11-03). Goal: **12 opted in**, then 14 days in a row.
 
 **How to join:**
 
@@ -48,10 +48,10 @@ Google Play requires a **closed test with at least 12 testers opted in for 14 da
 **It applies to Candela.** The account that publishes `org.techempower.candela` is a **personal** account: the Console home reads "TechEMPOWER.org · Personal account". The Apply for production checklist shows:
 
 - "Publish a closed testing release" — done.
-- "At least 12 testers opted-in" — **4 currently opted in.**
+- "At least 12 testers opted-in" — **6 currently opted in** (read 2026-12-04; 4 on 2026-11-03).
 - "Run the closed test with at least 12 testers for at least 14 days" — not started; the 14 days count once 12 have opted in.
 
-Source: Play Console home and the Apply for production checklist, read 2026-11-03.
+Source: Play Console home and the Apply for production checklist, read 2026-11-03 and again 2026-12-04 (the fleet's browser agent in JP's own Console session; the fleet holds no Console login of its own).
 
 ## Posts
 
