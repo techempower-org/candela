@@ -10,8 +10,11 @@ Candela is a free Android app from TechEMPOWER, a nonprofit that closes the digi
 
 **Status** (Play Console, read 2026-12-04): closed testing track **Alpha**, release 279 (v1.16.0). The testers list holds 15 people and **6 have opted in** (4 on 2026-11-03). Goal: **12 opted in**, then 14 days in a row.
 
+**Play Console listed:** 15
+**Play Console opted in:** 6
+**Play Console read on:** 2026-12-04
 **Closed test at 12 since:**
-*(Set this line to the day the twelfth tester opted in, as YYYY-MM-DD. It stays blank until then and is cleared again if the count drops under 12, because the 14 days must be unbroken. `scripts/testers-count.sh --json` prints it as `since`.)*
+*(The three Play Console lines are the last Console read, copied by hand: how many the testers list holds, how many have opted in, and the day it was read. Set the since line to the day the twelfth tester opted in, as YYYY-MM-DD. It stays blank until then and is cleared again if the count drops under 12, because the 14 days must be unbroken. `scripts/testers-count.sh --json` prints the four as `console_listed`, `console_opted_in`, `console_read` and `since`.)*
 
 **How to join:**
 
