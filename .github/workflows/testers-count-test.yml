@@ -1,0 +1,37 @@
+name: Testers count test
+
+# docs/alpha-testers.md is read by scripts/testers-count.sh for the daily pass
+# and the plan's feed (testers, opted_in, since). A doc edit that breaks the
+# tracker markers or writes a malformed "Closed test at 12 since" value would
+# silently feed the plan a wrong count, so this job runs the script's test
+# (fixtures plus the real doc) whenever the doc, the script, the test or this
+# workflow changes.
+
+on:
+  pull_request:
+    paths:
+      - 'docs/alpha-testers.md'
+      - 'scripts/testers-count.sh'
+      - 'scripts/tests/test-testers-count.sh'
+      - '.github/workflows/testers-count-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testers-count-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test testers-count.sh
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Run the test
+        shell: bash
+        run: scripts/tests/test-testers-count.sh
