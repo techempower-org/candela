@@ -41,7 +41,7 @@ sealed interface VoiceTurn {
     /** Speak [text], do nothing else; the dialogue is over. */
     data class Say(val text: String) : VoiceTurn
     /** Speak [text] (a repeat-back), then listen once more for yes or no. */
-    data class Confirm(val text: String) : VoiceTurn
+    data class Confirm(val text: String, val command: VoiceCommand) : VoiceTurn
     /** Do [command], then speak [text]. */
     data class Do(val command: VoiceCommand, val text: String) : VoiceTurn
 }
@@ -110,7 +110,7 @@ object VoiceDialogue {
         return when (cmd) {
             VoiceCommand.NowPlaying -> VoiceTurn.Say(nowPlaying(facts))
             VoiceCommand.Help -> VoiceTurn.Say(HELP)
-            else -> VoiceTurn.Confirm(repeatBack(cmd))
+            else -> VoiceTurn.Confirm(repeatBack(cmd), cmd)
         }
     }
 

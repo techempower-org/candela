@@ -47,7 +47,7 @@ class VoiceDialogueTest {
 
     @Test fun `a state change is repeated back and needs a yes`() {
         val t = VoiceDialogue.hear("sleep in twenty minutes", facts)
-        assertEquals(VoiceTurn.Confirm("Sleep in 20 minutes. Say yes."), t)
+        assertEquals(VoiceTurn.Confirm("Sleep in 20 minutes. Say yes.", VoiceCommand.SleepIn(20)), t)
         assertEquals(
             VoiceTurn.Do(VoiceCommand.SleepIn(20), "Sleeping in 20 minutes."),
             VoiceDialogue.confirm("yes", VoiceCommand.SleepIn(20)),
