@@ -100,9 +100,9 @@ Once the steps above are done, **every future release** runs through:
 ```bash
 # 1. Bump versionCode + versionName in app/build.gradle.kts
 # 2. Update CHANGELOG.md
-# 3. Tag + push:
-git tag -a v0.5.69 -m "v0.5.69 — ..."
-git push origin main v0.5.69
+# 3. Tag (the script is the gate for step 2):
+scripts/release-tag.sh 0.5.69   # refuses without the CHANGELOG section; tags and pushes the tag
+git push origin main
 
 # 4. CI (GitHub-hosted, android.yml) does the rest on the tag push:
 #    - "Build APK" builds and attaches the two sideload APKs to the GitHub release.

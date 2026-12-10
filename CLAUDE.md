@@ -60,7 +60,7 @@ commit → push → PR → CI green → merge → version bump on main → tag �
 until gh run view $RUN_ID --json status --jq '.status' | grep -q completed; do sleep 30; done
 ```
 
-**Version bump**: Edit `app/build.gradle.kts` — increment both `versionCode` and `versionName`. Commit as `chore(release): v$VERSION — $tagline`. Tag and push in one shot: `git push && git tag v$VERSION && git push origin v$VERSION`.
+**Version bump**: Edit `app/build.gradle.kts` — increment both `versionCode` and `versionName`. Commit as `chore(release): v$VERSION — $tagline`. Add the dated `## [$VERSION] -- YYYY-MM-DD` section to `CHANGELOG.md` in the same bump (the Play upload reads it). Tag with `scripts/release-tag.sh $VERSION` (refuses, tagging nothing, when the CHANGELOG section is missing, empty or undated, when versionName differs, or when the tag exists; `RELEASE_TAG_DRY=1` checks only). A published tag is never rewritten.
 
 **Phone check**: Run `./scripts/phone-check.sh <serial> <versionCode>` on both devices. NOT a subagent — the script is 30 lines and costs ~500 tokens vs ~39K for an agent.
 
