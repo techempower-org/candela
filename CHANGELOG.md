@@ -9,6 +9,16 @@ Entries before v0.5.12 are reconstructed from the git log — see
 
 ## [Unreleased]
 
+## [1.17.2] -- 2026-12-09
+
+**Record is a named button.** Voice Access and TalkBack can now say "tap Record" on the Notes list.
+
+### Fixed
+- The Notes list Record button reached the accessibility tree as a button with no name, so Android Voice Access and TalkBack could not press it by voice (#1907). It now carries its label, and a test pins the named, clickable controls on the Notes list and every Record-screen state.
+
+### Under the hood
+- Eight voice-first issues filed from a hands audit of every flow (#1907 to #1914); the voice loop starts in 1.17.3.
+
 ## [1.17.1] -- 2026-11-23
 
 **Tailnet Lantern.** The Endless LitRPG and palace daemons answer over Tailscale.
