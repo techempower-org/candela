@@ -380,6 +380,25 @@
             android:foregroundServiceType="dataSync"
             tools:replace="android:foregroundServiceType" />
 
+            <!-- Voice-first slice 1 (Flow 5949d2d0): Quick Settings tile "Talk to Candela" -> one pass of the voice
+             loop. The activity is transparent and not exported; only the tile service (bound by the system
+             with BIND_QUICK_SETTINGS_TILE) starts it. No always-on mic. -->
+        <activity
+            android:name=".voice.VoiceCommandActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".voice.VoiceCommandTileService"
+            android:exported="true"
+            android:icon="@android:drawable/ic_btn_speak_now"
+            android:label="@string/voice_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

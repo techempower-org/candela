@@ -1,0 +1,163 @@
+package `in`.jphe.storyvox.feature.voice
+
+/**
+ * Voice-first slice 1 (Flow 5949d2d0, umbrella #1907-#1914): the pure half of the voice loop.
+ * The loop is: wake (headset double press or a hold-to-talk tile) -> listen -> [VoiceDialogue.hear]
+ * -> speak the one-sentence reply -> do the action. No network, no model beyond the on-device ASR
+ * that supplies the words, no always-on mic.
+ *
+ * Fixed vocabulary on purpose (JP corrects the wording by ear): a phrase is a command only when it
+ * matches a whole known phrase, so noise and half-heard speech do nothing. Anything that changes
+ * state (anything except a question) is repeated back and needs a spoken yes; "no", "cancel" or
+ * silence drops it.
+ */
+sealed interface VoiceCommand {
+    data object Play : VoiceCommand
+    data object Pause : VoiceCommand
+    data object Next : VoiceCommand
+    data object Previous : VoiceCommand
+    data class Seek(val seconds: Int) : VoiceCommand            // negative = back
+    data class SetSpeed(val speed: Float) : VoiceCommand
+    data class SpeedStep(val faster: Boolean) : VoiceCommand
+    data class SleepIn(val minutes: Int) : VoiceCommand
+    data object SleepEndOfChapter : VoiceCommand
+    data object CancelSleep : VoiceCommand
+    data object NowPlaying : VoiceCommand
+    data object PlayBriefing : VoiceCommand
+    data object StopBriefing : VoiceCommand
+    data object Help : VoiceCommand
+}
+
+/** What the player looks like right now: all the loop may say about it. */
+data class VoicePlayerFacts(
+    val fictionTitle: String? = null,
+    val chapterTitle: String? = null,
+    val isPlaying: Boolean = false,
+    val speed: Float = 1f,
+)
+
+/** The loop's answer to one utterance. */
+sealed interface VoiceTurn {
+    /** Speak [text], do nothing else; the dialogue is over. */
+    data class Say(val text: String) : VoiceTurn
+    /** Speak [text] (a repeat-back), then listen once more for yes or no. */
+    data class Confirm(val text: String, val command: VoiceCommand) : VoiceTurn
+    /** Do [command], then speak [text]. */
+    data class Do(val command: VoiceCommand, val text: String) : VoiceTurn
+}
+
+object VoiceCommandParser {
+    private val FILLER = setOf("please", "now", "the", "a", "my", "to", "for", "me", "hey", "candela", "okay", "ok")
+    private val NUMBERS = mapOf(
+        "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8,
+        "nine" to 9, "ten" to 10, "fifteen" to 15, "twenty" to 20, "thirty" to 30, "forty" to 40, "forty five" to 45,
+        "sixty" to 60, "ninety" to 90,
+    )
+
+    fun normalise(raw: String): String =
+        raw.lowercase().replace("now playing", "what is playing").replace(Regex("[^a-z0-9. ]"), " ").replace(Regex("\\.(?!\\d)|(?<!\\d)\\."), " ").trim().split(Regex("\\s+"))
+            .filter { it.isNotEmpty() && it !in FILLER }.joinToString(" ")
+
+    private fun number(s: String): Int? = s.toIntOrNull() ?: NUMBERS[s]
+
+    /** A command only when the WHOLE phrase is known, else null. */
+    fun parse(raw: String): VoiceCommand? {
+        val t = normalise(raw)
+        when (t) {
+            "play", "resume", "continue", "start", "keep going", "go" -> return VoiceCommand.Play
+            "pause", "stop", "hold on", "wait" -> return VoiceCommand.Pause
+            "next", "next chapter", "skip", "skip chapter" -> return VoiceCommand.Next
+            "previous", "previous chapter", "back", "last chapter", "go back" -> return VoiceCommand.Previous
+            "faster", "speed up" -> return VoiceCommand.SpeedStep(true)
+            "slower", "slow down" -> return VoiceCommand.SpeedStep(false)
+            "normal speed", "regular speed" -> return VoiceCommand.SetSpeed(1f)
+            "what is playing", "whats playing", "what is this", "now playing", "what am i listening" -> return VoiceCommand.NowPlaying
+            "briefing", "play briefing", "morning briefing", "play morning briefing" -> return VoiceCommand.PlayBriefing
+            "stop briefing", "end briefing" -> return VoiceCommand.StopBriefing
+            "sleep at end of chapter", "sleep end of chapter", "sleep after this chapter" -> return VoiceCommand.SleepEndOfChapter
+            "cancel sleep", "cancel timer", "no sleep timer", "stop sleep timer" -> return VoiceCommand.CancelSleep
+            "help", "what can i say" -> return VoiceCommand.Help
+        }
+        Regex("^(?:skip|go) (?:forward|ahead) (.+?)(?: seconds?)?$").matchEntire(t)?.let { m -> number(m.groupValues[1])?.let { return VoiceCommand.Seek(it) } }
+        Regex("^(?:skip|go|rewind) (?:back|backward|backwards)(?: (.+?))?(?: seconds?)?$").matchEntire(t)?.let { m ->
+            val n = if (m.groupValues[1].isEmpty()) 30 else number(m.groupValues[1]) ?: return null
+            return VoiceCommand.Seek(-n)
+        }
+        Regex("^sleep(?: timer)?(?: in| for)? ([a-z0-9]+(?: [a-z]+)??)(?: minutes?)?$").matchEntire(t)?.let { m ->
+            number(m.groupValues[1])?.takeIf { it in 1..180 }?.let { return VoiceCommand.SleepIn(it) }
+        }
+        Regex("^(?:speed|set speed) (?:to )?(.+)$").matchEntire(t)?.let { m ->
+            val s = m.groupValues[1].replace(" point ", ".").toFloatOrNull()
+            if (s != null && s in 0.5f..3f) return VoiceCommand.SetSpeed(s)
+        }
+        return null
+    }
+
+    fun isYes(raw: String): Boolean = normalise(raw) in setOf("yes", "yeah", "yep", "do it", "confirm", "sure", "go ahead", "correct")
+    fun isNo(raw: String): Boolean = normalise(raw) in setOf("no", "nope", "cancel", "never mind", "dont", "dont do it", "stop that")
+}
+
+object VoiceDialogue {
+    const val HELP = "You can say play, pause, next, back, skip back thirty seconds, faster, slower, sleep in twenty minutes, " +
+        "what is playing, or play my briefing."
+    const val DIDNT_UNDERSTAND = "Sorry, I did not catch that. Say help to hear what you can say."
+    const val CANCELLED = "Okay, cancelled."
+    const val FAILED = "Sorry, that did not work."
+
+    /** Turn one heard phrase into a reply. A null [heard] is silence. */
+    fun hear(heard: String?, facts: VoicePlayerFacts): VoiceTurn {
+        if (heard.isNullOrBlank()) return VoiceTurn.Say("I did not hear anything.")
+        val cmd = VoiceCommandParser.parse(heard) ?: return VoiceTurn.Say(DIDNT_UNDERSTAND)
+        return when (cmd) {
+            VoiceCommand.NowPlaying -> VoiceTurn.Say(nowPlaying(facts))
+            VoiceCommand.Help -> VoiceTurn.Say(HELP)
+            else -> VoiceTurn.Confirm(repeatBack(cmd), cmd)
+        }
+    }
+
+    /** The answer to a repeat-back. */
+    fun confirm(heard: String?, pending: VoiceCommand): VoiceTurn = when {
+        heard != null && VoiceCommandParser.isYes(heard) -> VoiceTurn.Do(pending, done(pending))
+        else -> VoiceTurn.Say(CANCELLED)
+    }
+
+    fun nowPlaying(f: VoicePlayerFacts): String = when {
+        f.fictionTitle.isNullOrBlank() -> "Nothing is playing."
+        f.chapterTitle.isNullOrBlank() -> "${if (f.isPlaying) "Playing" else "Paused on"} ${f.fictionTitle}."
+        else -> "${if (f.isPlaying) "Playing" else "Paused on"} ${f.fictionTitle}, ${f.chapterTitle}."
+    }
+
+    fun repeatBack(c: VoiceCommand): String = when (c) {
+        VoiceCommand.Play -> "Play. Say yes."
+        VoiceCommand.Pause -> "Pause. Say yes."
+        VoiceCommand.Next -> "Next chapter. Say yes."
+        VoiceCommand.Previous -> "Previous chapter. Say yes."
+        is VoiceCommand.Seek -> if (c.seconds < 0) "Back ${-c.seconds} seconds. Say yes." else "Forward ${c.seconds} seconds. Say yes."
+        is VoiceCommand.SetSpeed -> "Speed ${fmt(c.speed)}. Say yes."
+        is VoiceCommand.SpeedStep -> if (c.faster) "Faster. Say yes." else "Slower. Say yes."
+        is VoiceCommand.SleepIn -> "Sleep in ${c.minutes} minutes. Say yes."
+        VoiceCommand.SleepEndOfChapter -> "Sleep at the end of this chapter. Say yes."
+        VoiceCommand.CancelSleep -> "Cancel the sleep timer. Say yes."
+        VoiceCommand.PlayBriefing -> "Play your briefing. Say yes."
+        VoiceCommand.StopBriefing -> "Stop the briefing. Say yes."
+        VoiceCommand.NowPlaying, VoiceCommand.Help -> error("a question is never confirmed")
+    }
+
+    fun done(c: VoiceCommand): String = when (c) {
+        VoiceCommand.Play -> "Playing."
+        VoiceCommand.Pause -> "Paused."
+        VoiceCommand.Next -> "Next chapter."
+        VoiceCommand.Previous -> "Previous chapter."
+        is VoiceCommand.Seek -> if (c.seconds < 0) "Back ${-c.seconds} seconds." else "Forward ${c.seconds} seconds."
+        is VoiceCommand.SetSpeed -> "Speed ${fmt(c.speed)}."
+        is VoiceCommand.SpeedStep -> if (c.faster) "Faster." else "Slower."
+        is VoiceCommand.SleepIn -> "Sleeping in ${c.minutes} minutes."
+        VoiceCommand.SleepEndOfChapter -> "Sleeping at the end of the chapter."
+        VoiceCommand.CancelSleep -> "Sleep timer off."
+        VoiceCommand.PlayBriefing -> "Playing your briefing."
+        VoiceCommand.StopBriefing -> "Briefing stopped."
+        VoiceCommand.NowPlaying, VoiceCommand.Help -> ""
+    }
+
+    private fun fmt(s: Float): String = if (s == s.toInt().toFloat()) s.toInt().toString() else "%.2f".format(s).trimEnd('0')
+}

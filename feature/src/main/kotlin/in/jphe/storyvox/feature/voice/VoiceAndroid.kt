@@ -1,0 +1,121 @@
+package `in`.jphe.storyvox.feature.voice
+
+import `in`.jphe.storyvox.data.briefing.BriefingPlanner
+import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
+import `in`.jphe.storyvox.feature.api.UiSleepTimerMode
+import `in`.jphe.storyvox.playback.briefing.BriefingQueueController
+import `in`.jphe.storyvox.playback.briefing.BriefingSettingsStore
+import `in`.jphe.storyvox.playback.transcribe.MicCaptureProcessor
+import java.time.ZoneId
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/**
+ * The phone's ears: the existing on-device streaming recogniser ([MicCaptureProcessor], sherpa-onnx), used for one
+ * utterance. Ends when words stop arriving for [GAP_MS], when nothing is said for [FIRST_WORD_MS], or at [MAX_MS].
+ * Returns null when nothing was heard, which is also what a missing RECORD_AUDIO grant or an undownloaded model
+ * looks like (the recogniser stays silent then; see its KDoc). Behaviour on a handset is NOT validated yet (needs
+ * the ASR model and a device: the install card for 1.17.2).
+ */
+@Singleton
+class MicWordsEars @Inject constructor(private val mic: MicCaptureProcessor) : VoiceEars {
+    override suspend fun listenOnce(): String? {
+        val words = mutableListOf<String>()
+        var lastWordAt = 0L
+        val collector = CoroutineScope(Dispatchers.Default).launch {
+            mic.words.collect { synchronized(words) { words += it.text }; lastWordAt = System.currentTimeMillis() }
+        }
+        val started = System.currentTimeMillis()
+        mic.start()
+        try {
+            while (true) {
+                delay(POLL_MS)
+                val now = System.currentTimeMillis()
+                val n = synchronized(words) { words.size }
+                if (now - started > MAX_MS) break
+                if (n == 0 && now - started > FIRST_WORD_MS) break
+                if (n > 0 && now - lastWordAt > GAP_MS) break
+            }
+        } finally {
+            mic.stop()
+            collector.cancel()
+        }
+        return synchronized(words) { words.joinToString(" ") }.ifBlank { null }
+    }
+
+    private companion object {
+        const val POLL_MS = 100L
+        const val FIRST_WORD_MS = 6_000L
+        const val GAP_MS = 2_000L
+        const val MAX_MS = 15_000L
+    }
+}
+
+/** The phone's hands and voice: the real player, briefing queue and TTS. */
+@Singleton
+class PlayerVoiceHands @Inject constructor(
+    private val playback: PlaybackControllerUi,
+    private val briefingQueue: BriefingQueueController,
+    private val briefingStore: BriefingSettingsStore,
+) : VoiceHands {
+    override suspend fun facts(): VoicePlayerFacts {
+        val s = playback.state.first() ?: return VoicePlayerFacts()
+        return VoicePlayerFacts(
+            fictionTitle = s.fictionTitle.ifBlank { null },
+            chapterTitle = s.chapterTitle.ifBlank { null },
+            isPlaying = s.isPlaying,
+            speed = s.speed,
+        )
+    }
+
+    override suspend fun perform(command: VoiceCommand): Boolean {
+        var ok = true
+        when (command) {
+            VoiceCommand.Play -> playback.play()
+            VoiceCommand.Pause -> playback.pause()
+            VoiceCommand.Next -> playback.nextChapter()
+            VoiceCommand.Previous -> playback.previousChapter()
+            is VoiceCommand.Seek -> playback.state.first()?.let { s ->
+                playback.seekTo((s.positionMs + command.seconds * 1000L).coerceIn(0L, maxOf(0L, s.durationMs)))
+            }
+            is VoiceCommand.SetSpeed -> playback.setSpeed(command.speed)
+            is VoiceCommand.SpeedStep -> playback.state.first()?.let { s ->
+                playback.setSpeed((s.speed + if (command.faster) STEP else -STEP).coerceIn(0.5f, 3f))
+            }
+            is VoiceCommand.SleepIn -> playback.startSleepTimer(UiSleepTimerMode.Duration(command.minutes))
+            VoiceCommand.SleepEndOfChapter -> playback.startSleepTimer(UiSleepTimerMode.EndOfChapter)
+            VoiceCommand.CancelSleep -> playback.cancelSleepTimer()
+            VoiceCommand.PlayBriefing -> {
+                val current = briefingStore.current()
+                val day = BriefingPlanner.epochDay(System.currentTimeMillis(), ZoneId.systemDefault())
+                val prebuilt = BriefingPlanner.freshPrebuilt(briefingStore.currentPrebuilt(), current.config, day)
+                ok = if (prebuilt != null) briefingQueue.startWith(prebuilt, advanceOnChapterDone = true) else briefingQueue.start(current.config)
+            }
+            VoiceCommand.StopBriefing -> { briefingQueue.stop(); playback.pause() }   // stop() clears the queue only, not the player
+            VoiceCommand.NowPlaying, VoiceCommand.Help -> Unit   // answered, never performed
+        }
+        return ok
+    }
+
+    override suspend fun speak(text: String) {
+        playback.speakText(text)
+        // STOPGAP: speakText returns when speech STARTS, not when it ends (EnginePlayer.speak), so a following
+        // listen would hear the prompt. Wait a length-based estimate; the real fix is an await-completion seam (row).
+        delay(400L + text.length * 70L)
+    }
+
+    override suspend fun pauseNarration(): Boolean {
+        val playing = playback.state.first()?.isPlaying == true
+        if (playing) playback.pause()
+        return playing
+    }
+
+    override suspend fun resumeNarration() = playback.play()
+
+    private companion object { const val STEP = 0.25f }
+}
