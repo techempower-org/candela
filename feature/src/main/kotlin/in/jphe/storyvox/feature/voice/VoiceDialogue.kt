@@ -55,7 +55,7 @@ object VoiceCommandParser {
     )
 
     fun normalise(raw: String): String =
-        raw.lowercase().replace(Regex("[^a-z0-9. ]"), " ").replace(Regex("\\.(?!\\d)|(?<!\\d)\\."), " ").trim().split(Regex("\\s+"))
+        raw.lowercase().replace("now playing", "what is playing").replace(Regex("[^a-z0-9. ]"), " ").replace(Regex("\\.(?!\\d)|(?<!\\d)\\."), " ").trim().split(Regex("\\s+"))
             .filter { it.isNotEmpty() && it !in FILLER }.joinToString(" ")
 
     private fun number(s: String): Int? = s.toIntOrNull() ?: NUMBERS[s]
@@ -102,6 +102,7 @@ object VoiceDialogue {
         "what is playing, or play my briefing."
     const val DIDNT_UNDERSTAND = "Sorry, I did not catch that. Say help to hear what you can say."
     const val CANCELLED = "Okay, cancelled."
+    const val FAILED = "Sorry, that did not work."
 
     /** Turn one heard phrase into a reply. A null [heard] is silence. */
     fun hear(heard: String?, facts: VoicePlayerFacts): VoiceTurn {

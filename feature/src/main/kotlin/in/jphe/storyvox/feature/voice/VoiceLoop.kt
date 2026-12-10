@@ -8,28 +8,44 @@ interface VoiceEars {
 /** The loop's hands and voice: what the player is doing, doing it, and saying one sentence. */
 interface VoiceHands {
     suspend fun facts(): VoicePlayerFacts
-    suspend fun perform(command: VoiceCommand)
+    /** True when the command took effect; false when it could not (e.g. a briefing with nothing to play). */
+    suspend fun perform(command: VoiceCommand): Boolean
     suspend fun speak(text: String)
+    /** Pause narration so the mic does not hear the book and the reply is not talked over; true if it was playing. */
+    suspend fun pauseNarration(): Boolean
+    suspend fun resumeNarration()
 }
 
 /**
- * One pass of the voice loop (slice 1, Flow 5949d2d0): listen, answer, and for a state change repeat it back and
- * act only on a spoken yes. Everything speakable goes through [VoiceHands.speak] as one short sentence. Pure
- * logic over two seams, so it runs in a JVM test; the phone wires [VoiceEars] to the on-device recogniser.
+ * One pass of the voice loop (slice 1, Flow 5949d2d0): pause the narration, listen, answer, and for a state change
+ * repeat it back and act only on a spoken yes; everything speakable is one short sentence through [VoiceHands.speak].
+ * Narration resumes afterwards unless the user's own command was Play, Pause or a briefing change. Pure logic over
+ * two seams, so it runs in a JVM test; the phone wires them to the recogniser and the player.
  */
 class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
     suspend fun runOnce() {
-        when (val turn = VoiceDialogue.hear(ears.listenOnce(), hands.facts())) {
-            is VoiceTurn.Say -> hands.speak(turn.text)
-            is VoiceTurn.Do -> { hands.perform(turn.command); hands.speak(turn.text) }
-            is VoiceTurn.Confirm -> {
-                hands.speak(turn.text)
-                when (val answer = VoiceDialogue.confirm(ears.listenOnce(), turn.command)) {
-                    is VoiceTurn.Do -> { hands.perform(answer.command); hands.speak(answer.text) }
-                    is VoiceTurn.Say -> hands.speak(answer.text)
-                    is VoiceTurn.Confirm -> error("a confirmation is never confirmed again")
+        val wasPlaying = hands.pauseNarration()
+        var leaveAlone = false
+        suspend fun act(c: VoiceCommand, say: String) {
+            if (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing) leaveAlone = true
+            val ok = hands.perform(c)
+            hands.speak(if (ok) say else VoiceDialogue.FAILED)
+        }
+        try {
+            when (val turn = VoiceDialogue.hear(ears.listenOnce(), hands.facts())) {
+                is VoiceTurn.Say -> hands.speak(turn.text)
+                is VoiceTurn.Do -> act(turn.command, turn.text)
+                is VoiceTurn.Confirm -> {
+                    hands.speak(turn.text)
+                    when (val answer = VoiceDialogue.confirm(ears.listenOnce(), turn.command)) {
+                        is VoiceTurn.Do -> act(answer.command, answer.text)
+                        is VoiceTurn.Say -> hands.speak(answer.text)
+                        is VoiceTurn.Confirm -> error("a confirmation is never confirmed again")
+                    }
                 }
             }
+        } finally {
+            if (wasPlaying && !leaveAlone) hands.resumeNarration()
         }
     }
 }

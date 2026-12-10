@@ -43,6 +43,8 @@ class VoiceDialogueTest {
         assertEquals(VoiceTurn.Say("Playing Mother of Learning, Chapter 12."), VoiceDialogue.hear("what is playing", facts))
         assertEquals(VoiceTurn.Say("Nothing is playing."), VoiceDialogue.hear("what is playing", VoicePlayerFacts()))
         assertEquals(VoiceTurn.Say(VoiceDialogue.HELP), VoiceDialogue.hear("help", facts))
+        assertEquals(VoiceTurn.Say("Playing Mother of Learning, Chapter 12."), VoiceDialogue.hear("now playing", facts))
+        assertEquals(VoiceCommand.Play, VoiceCommandParser.parse("play now"))
     }
 
     @Test fun `a state change is repeated back and needs a yes`() {

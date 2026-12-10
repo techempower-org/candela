@@ -22,5 +22,5 @@
     <string name="widget_action_sleep_stop">Cancelar temporizador para dormir</string>
     <string name="widget_sleep_remaining">Se apaga en %1$s</string>
     <!-- /Home-screen widget + share sheet — Spanish translations -->
-    <string name="voice_tile_label">Hablar con Candela</string>
+    <string name="voice_tile_label">Talk to Candela (English)</string>
 </resources>

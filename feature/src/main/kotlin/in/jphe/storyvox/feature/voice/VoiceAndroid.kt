@@ -51,7 +51,7 @@ class MicWordsEars @Inject constructor(private val mic: MicCaptureProcessor) : V
     private companion object {
         const val POLL_MS = 100L
         const val FIRST_WORD_MS = 6_000L
-        const val GAP_MS = 1_200L
+        const val GAP_MS = 2_000L
         const val MAX_MS = 15_000L
     }
 }
@@ -73,7 +73,8 @@ class PlayerVoiceHands @Inject constructor(
         )
     }
 
-    override suspend fun perform(command: VoiceCommand) {
+    override suspend fun perform(command: VoiceCommand): Boolean {
+        var ok = true
         when (command) {
             VoiceCommand.Play -> playback.play()
             VoiceCommand.Pause -> playback.pause()
@@ -93,14 +94,28 @@ class PlayerVoiceHands @Inject constructor(
                 val current = briefingStore.current()
                 val day = BriefingPlanner.epochDay(System.currentTimeMillis(), ZoneId.systemDefault())
                 val prebuilt = BriefingPlanner.freshPrebuilt(briefingStore.currentPrebuilt(), current.config, day)
-                if (prebuilt != null) briefingQueue.startWith(prebuilt, advanceOnChapterDone = true) else briefingQueue.start(current.config)
+                ok = if (prebuilt != null) briefingQueue.startWith(prebuilt, advanceOnChapterDone = true) else briefingQueue.start(current.config)
             }
-            VoiceCommand.StopBriefing -> briefingQueue.stop()
+            VoiceCommand.StopBriefing -> { briefingQueue.stop(); playback.pause() }   // stop() clears the queue only, not the player
             VoiceCommand.NowPlaying, VoiceCommand.Help -> Unit   // answered, never performed
         }
+        return ok
     }
 
-    override suspend fun speak(text: String) = playback.speakText(text)
+    override suspend fun speak(text: String) {
+        playback.speakText(text)
+        // STOPGAP: speakText returns when speech STARTS, not when it ends (EnginePlayer.speak), so a following
+        // listen would hear the prompt. Wait a length-based estimate; the real fix is an await-completion seam (row).
+        delay(400L + text.length * 70L)
+    }
+
+    override suspend fun pauseNarration(): Boolean {
+        val playing = playback.state.first()?.isPlaying == true
+        if (playing) playback.pause()
+        return playing
+    }
+
+    override suspend fun resumeNarration() = playback.play()
 
     private companion object { const val STEP = 0.25f }
 }
