@@ -9,6 +9,9 @@ Entries before v0.5.12 are reconstructed from the git log — see
 
 ## [Unreleased]
 
+### Added
+- A double press of a headset or earbud media button starts "Talk to Candela" (the voice loop) when audio is not playing, so the loop starts with no tap on the phone. While audio plays, a double press stays skip forward 30 seconds; every other button action is unchanged. Not yet tested on a device with real earbuds. (voice-first slice 2, Flow 5949d2d0)
+
 ## [1.17.2] -- 2026-12-09
 
 **Record is a named button.** Voice Access and TalkBack can now say "tap Record" on the Notes list.

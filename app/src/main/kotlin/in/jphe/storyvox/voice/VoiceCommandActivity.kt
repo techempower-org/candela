@@ -11,6 +11,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import `in`.jphe.storyvox.feature.voice.MicWordsEars
 import `in`.jphe.storyvox.feature.voice.PlayerVoiceHands
 import `in`.jphe.storyvox.feature.voice.VoiceLoop
+import `in`.jphe.storyvox.playback.VoiceWake
 import javax.inject.Inject
 import kotlinx.coroutines.launch
 
@@ -30,9 +31,15 @@ class VoiceCommandActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        VoiceWake.passStarted()
         val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         if (granted) runLoop() else askMic.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    override fun onDestroy() {
+        VoiceWake.passEnded()
+        super.onDestroy()
     }
 
     private fun runLoop() {
