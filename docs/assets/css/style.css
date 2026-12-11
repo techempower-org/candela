@@ -642,3 +642,6 @@ section.open > h2 {
   * { transition: none !important; animation: none !important; }
   html { scroll-behavior: auto; }
 }
+
+/* Deep links (e.g. /feature-map/voice-hands-free/#start-talking-with-a-double-press) must not land under the sticky header. */
+.site-main h1, .site-main h2, .site-main h3 { scroll-margin-top: 8rem; }

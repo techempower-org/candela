@@ -42,6 +42,22 @@ needs more work, and how to file an accessibility issue.
   toggles in one place (font scale, high contrast, reduce motion, larger
   touch targets, TalkBack hints, etc.) backed by DataStore preference
   keys (`pref_a11y_*`) so the user's choices persist across launches.
+- **Hands-free listening** (v1.17.3) — **Talk to Candela** starts a
+  short voice exchange from a Quick Settings tile, or from a double press of an
+  earbud or headset button when audio is not playing. You say a command from a
+  fixed list, Candela repeats it back, and you confirm by voice. It is for
+  anyone whose hands are busy or for whom a touchscreen is hard to use. The
+  [feature page](https://candela.techempower.org/feature-map/voice-hands-free/#start-talking-with-a-double-press)
+  has the steps and the limits; the earbud path has not yet been tested with real
+  earbuds on a phone.
+- **Voice Access and TalkBack can press Record** (v1.17.2) — the Record button
+  on the Notes list now carries its name, so it can be pressed by voice
+  ([#1907](https://github.com/techempower-org/candela/issues/1907)).
+- **Read aloud on every benefits screen** (v1.15.0) — one large Read aloud /
+  Stop reading control on the deadline keeper, fillable PDF, document wallet,
+  household profile, screener, letter decoder and call cards.
+- **Spanish** (v1.15.0) — the interface is available in Latin-American Spanish
+  from Settings → Appearance → Language.
 
 ## Phase 1 — scaffold (v0.5.42, [#489](https://github.com/techempower-org/candela/pull/489))
 

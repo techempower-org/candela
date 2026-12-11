@@ -1,5 +1,11 @@
 Candela FAQ
 
+How do I start Candela without touching the phone?
+
+Double press your earbud or headset button when nothing is playing. Candela starts listening; say a command such as "play", "next chapter" or "sleep in twenty minutes", Candela repeats it back, and you say "yes" to confirm. This needs Candela 1.17.3 or later. You can also start it from the Talk to Candela tile in Android's Quick Settings (add it from the Quick Settings edit screen).
+
+While audio is playing, a double press still skips forward 30 seconds, so press once to pause first. The microphone is not always on: it opens only while Candela is listening. The commands are a fixed list, not free chat; the speech model must be downloaded on the device; and the earbud path has not yet been tested with real earbuds on a phone. Full steps and limits: Talk to Candela, hands free.
+
 Does Candela read files from Google Drive?
 
 Yes — two ways, and the first needs zero setup.

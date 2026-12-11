@@ -18,4 +18,6 @@ The pages are listed below in **smoke-test order**. Run them top to bottom again
 | 9 | Crash gate | `$V health` | still 0 FATAL after all of the above |
 | — | Teardown | `$V emu-kill` | the PID is gone |
 
+Not in the smoke order yet: [Talk to Candela, hands free](voice-hands-free.md) (v1.17.3), the Quick Settings tile and the earbud double press. It is written for listeners rather than testers, so it has no `candela-verify` steps; it needs a device and, for the earbud path, real earbuds, and neither has been run.
+
 Pages for other areas get added as they're verified. When you add one, keep the four headings and mark anything you didn't check yourself.

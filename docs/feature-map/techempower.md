@@ -3,7 +3,8 @@
 **(a) What exists.** The TechEMPOWER home (`techempower/home`, "Free help — read out loud."):
 - **Do I qualify?**: an offline benefits screener (`techempower/screener`).
 - **Browse Resources**: guides on tech, EBT support and digital safety.
-- **Learning paths** (`techempower/learn`).
+- **Learning paths** (`techempower/learn`): step-by-step courses built from TechEMPOWER Guides that remember what you have finished (v1.15.0, #1464).
+- **Read aloud** on every benefits screen (v1.15.0, #1580): one big Read aloud / Stop reading control on the deadline keeper, fillable PDF, document wallet, household profile, screener, letter decoder and call cards.
 - **Understand a letter**: a letter decoder (`techempower/decoder`).
 - **Peer Support**: the TechEMPOWER Discord.
 - **Make the call**: program phone numbers, scripts and a checklist (`techempower/calls`).
