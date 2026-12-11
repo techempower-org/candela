@@ -42,6 +42,28 @@ needs more work, and how to file an accessibility issue.
   toggles in one place (font scale, high contrast, reduce motion, larger
   touch targets, TalkBack hints, etc.) backed by DataStore preference
   keys (`pref_a11y_*`) so the user's choices persist across launches.
+- **Hands-free listening** (v1.17.3) — **Talk to Candela** starts a
+  short voice exchange from a Quick Settings tile, or from a double press of an
+  earbud or headset button when audio is not playing. You say a command from a
+  fixed list, Candela repeats it back, and you confirm by voice. It is for
+  anyone whose hands are busy or for whom a touchscreen is hard to use. The
+  speech model must be downloaded once first (open a book, tap the teleprompter
+  button, choose the Voice mode); until then Candela cannot hear you. Speech
+  recognition is on the device, but the spoken reply uses your selected voice,
+  so with an Azure cloud voice the reply text is sent to Azure. The earbud path
+  has not yet been tested with real earbuds on a phone. Full page:
+  [Talk to Candela, hands free](https://candela.techempower.org/feature-map/voice-hands-free/#start-talking-with-a-double-press).
+- **Voice Access and TalkBack can press Record** (v1.17.2) — the Record button
+  on the Notes list now carries its name, so it can be pressed by voice
+  ([#1907](https://github.com/techempower-org/candela/issues/1907)).
+- **Read aloud on benefits screens** (v1.15.0) — a Read aloud / Stop reading
+  control on the deadline keeper, fillable PDF, document wallet, household
+  profile, screener, letter decoder and call cards. It appears where there is
+  something to read: a fillable PDF has none until it has fields, an empty
+  wallet has no document control, and the wallet's controls read one document
+  at a time, not the whole screen.
+- **Spanish** (v1.15.0) — the interface is available in Latin-American Spanish
+  from Settings → Appearance → Language.
 
 ## Phase 1 — scaffold (v0.5.42, [#489](https://github.com/techempower-org/candela/pull/489))
 

@@ -79,6 +79,10 @@ image: /screenshots/03-reader.png
   </p>
   <div class="uses-grid">
     <div class="use-card">
+      <h3>Talk to Candela, hands free</h3>
+      <p>Double press your earbud button when nothing is playing, or tap a Quick Settings tile, then say a command: play, pause, next, faster, sleep in twenty minutes. Candela repeats it back and acts when you say yes. <a href="feature-map/voice-hands-free/#start-talking-with-a-double-press">How it works →</a></p>
+    </div>
+    <div class="use-card">
       <h3>Listen to ebooks</h3>
       <p>70,000+ public-domain classics and your own EPUBs, narrated by neural voices that live on your phone.</p>
     </div>
@@ -128,7 +132,19 @@ image: /screenshots/03-reader.png
     </div>
     <div class="use-card">
       <h3>Fall asleep to it</h3>
-      <p>A sleep timer with an end-of-chapter mode and shake-to-extend as the fade begins.</p>
+      <p>A sleep timer with an end-of-chapter mode and shake-to-extend as the fade begins. With "Shake to extend" turned on (Settings → Voice &amp; Playback), a quick shake within a minute of the timer stopping brings playback back and re-arms the timer.</p>
+    </div>
+    <div class="use-card">
+      <h3>See what's new from what you follow</h3>
+      <p>The For you feed gathers the unread chapters from the things you follow (up to the newest 100), with no algorithm. Tap a card to hear it and Candela carries on down the feed.</p>
+    </div>
+    <div class="use-card">
+      <h3>Learn step by step</h3>
+      <p>Learning paths turn TechEMPOWER Guides into step-by-step courses that remember what you have finished, and the benefits screens have a Read aloud button where there is something to read.</p>
+    </div>
+    <div class="use-card">
+      <h3>Use it in Spanish</h3>
+      <p>Candela asks "Choose your language · Elige tu idioma" on the first screen. Settings, the reader, playback, Browse, the Library and chat are in Latin-American Spanish; benefits wording is provisional until a native speaker reviews it.</p>
     </div>
   </div>
   <p class="uses-kicker muted">

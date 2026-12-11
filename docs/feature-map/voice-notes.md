@@ -7,6 +7,8 @@
 
 Notes stay on the device.
 
+Since v1.17.2 the **Record** button on the Notes list carries its name, so Android Voice Access and TalkBack can press it by voice (#1907).
+
 **(b) How a user reaches it.** The **Voice Notes** (waveform) icon in the Library top bar. **Record** is the button at the bottom right; the **pencil** at the top right makes a typed note.
 
 **(c) How to drive it.**
