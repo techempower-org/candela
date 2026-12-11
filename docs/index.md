@@ -132,15 +132,15 @@ image: /screenshots/03-reader.png
     </div>
     <div class="use-card">
       <h3>Fall asleep to it</h3>
-      <p>A sleep timer with an end-of-chapter mode and shake-to-extend as the fade begins. If it stops too soon, a quick shake within a minute brings it back and re-arms the timer.</p>
+      <p>A sleep timer with an end-of-chapter mode and shake-to-extend as the fade begins. With "Shake to extend" turned on (Settings → Voice &amp; Playback), a quick shake within a minute of the timer stopping brings playback back and re-arms the timer.</p>
     </div>
     <div class="use-card">
       <h3>See what's new from what you follow</h3>
-      <p>The For you feed gathers every unread item from the things you follow, newest first, with no algorithm. Tap a card to hear it and Candela carries on down the feed.</p>
+      <p>The For you feed gathers the unread chapters from the things you follow (up to the newest 100), with no algorithm. Tap a card to hear it and Candela carries on down the feed.</p>
     </div>
     <div class="use-card">
       <h3>Learn step by step</h3>
-      <p>Learning paths turn TechEMPOWER Guides into step-by-step courses that remember what you have finished, and every benefits screen has a Read aloud button.</p>
+      <p>Learning paths turn TechEMPOWER Guides into step-by-step courses that remember what you have finished, and the benefits screens have a Read aloud button where there is something to read.</p>
     </div>
     <div class="use-card">
       <h3>Use it in Spanish</h3>

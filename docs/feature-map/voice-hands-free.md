@@ -38,7 +38,7 @@ A phrase counts only when the whole phrase is one Candela knows. Noise and half-
 1. Install **Candela 1.17.3 or later**.
 2. Add the tile. Open Android's **Quick Settings** edit screen, find **Talk to Candela**, and drag it into your tiles.
 3. The first time you use it, Android asks to let Candela use the **microphone**. Say yes.
-4. Make sure the on-device speech model is downloaded (see [what it cannot do yet](#what-it-cannot-do-yet)).
+4. **Download the on-device speech model once.** Neither the tile nor the double press downloads it. On a fresh install Candela cannot hear you until you have done this, and you will only get "I did not hear anything." The model is the one the reader's voice-follow mode uses, so the route is through the reader: open a book, tap the teleprompter button (**Teleprompter rehearsal mode**), then choose the **Voice** mode at the bottom. Choosing it starts the download and asks for microphone permission if needed. If the download has not started, a **Download voice model** button appears in that bar; tap it.
 
 Using the tile: open Quick Settings and tap **Talk to Candela**. Candela starts listening.
 
@@ -48,10 +48,10 @@ Double press the media button on your earbuds or headset (the play/pause or call
 
 There is one rule: **it starts listening only when audio is not playing.** The reason is that the microphone must not open over the book that is being read, and while audio plays a double press already means something else:
 
-- **Audio is playing:** a double press still skips forward 30 seconds, as it always did. To talk, press once to pause, then double press.
+- **Audio is playing:** a double press still skips forward, as it always did, by your configured skip distance (30 seconds unless you changed it in Settings). To talk, press once to pause, then double press.
 - **Audio is not playing:** a double press starts Talk to Candela.
 
-Every other press is unchanged: one press plays or pauses, three presses go to the previous chapter, a long press sets the sleep timer, and the next and previous keys work as before. If Candela is already in the middle of listening, a second double press does not start another round.
+Every other press is unchanged: one press plays or pauses, three presses go to the previous chapter, a long press sets the sleep timer, and the next and previous keys work as before. If Candela is already in the middle of listening, a second double press does not start another round, and it is not ignored either: it skips forward by your skip distance, because that is what a double press does when a round cannot start.
 
 ## What happens, step by step
 
@@ -67,13 +67,13 @@ One start is one command. To give another, start it again.
 
 ## Your microphone is not always on
 
-The microphone opens only while Talk to Candela is running, from the moment you start it until it has answered. Candela has no always-listening mode. The words are turned into text on your phone by a speech model that runs on the device; the voice loop does not use the network.
+The microphone opens only while Talk to Candela is running, from the moment you start it until it has answered. Candela has no always-listening mode. **Listening is on the device:** your words are turned into text on your phone by a speech model that runs locally, and your voice is not sent anywhere. **The spoken reply is separate:** Candela speaks it with the voice you have selected for playback. With a voice that runs on your phone, nothing leaves it. If you have chosen an Azure cloud voice, the reply text is sent to Azure to be turned into speech, and it can include the title of your book and chapter (for example when you ask "what is playing").
 
 ## What it cannot do yet
 
 We would rather you know the edges than be surprised by them.
 
-- **The on-device speech model must be downloaded.** It is the same model the reader's voice mode uses (**Download voice model**). If it is missing, Candela cannot hear you: you will get "I did not hear anything."
+- **The on-device speech model must be downloaded.** Neither entry point downloads it; the route is in the setup steps above. Until it is downloaded Candela cannot hear you and replies "I did not hear anything." The same reply also comes when microphone permission is missing or nothing is said.
 - **The command list is fixed.** It is not free chat and it cannot search or open a particular book by name.
 - **There is no launcher icon or shortcut for it yet.** The two ways in are the Quick Settings tile and the earbud double press.
 - **Android may limit starting from the background.** Some Android versions may refuse to start the listening screen from the background, and we have not confirmed this on every version. If the double press does nothing, try the tile.

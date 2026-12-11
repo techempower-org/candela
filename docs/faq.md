@@ -2,9 +2,13 @@
 
 ## How do I start Candela without touching the phone?
 
-**Double press your earbud or headset button when nothing is playing.** Candela starts listening; say a command such as "play", "next chapter" or "sleep in twenty minutes", Candela repeats it back, and you say "yes" to confirm. This needs Candela 1.17.3 or later. You can also start it from the **Talk to Candela** tile in Android's Quick Settings (add it from the Quick Settings edit screen).
+**Double press your earbud or headset button when nothing is playing.** This needs Candela 1.17.3 or later. Candela starts listening; say a command, Candela repeats it back, and you say "yes" to confirm. You can also start it from the **Talk to Candela** tile in Android's Quick Settings (add it from the Quick Settings edit screen).
 
-While audio is playing, a double press still skips forward 30 seconds, so press once to pause first. The microphone is not always on: it opens only while Candela is listening. The commands are a fixed list, not free chat; the speech model must be downloaded on the device; and the earbud path has not yet been tested with real earbuds on a phone. Full steps and limits: [Talk to Candela, hands free](https://candela.techempower.org/feature-map/voice-hands-free/#start-talking-with-a-double-press).
+- **Commands** are a fixed list, not free chat: play, pause, next, previous, skip forward or back some seconds, faster, slower, normal speed, set the speed, sleep in some minutes, sleep at the end of the chapter, cancel the sleep timer, play or stop your briefing, "what is playing", and "help".
+- **One-time step: download the speech model.** Neither the tile nor the double press does it. Open a book, tap the teleprompter button, and choose the **Voice** mode; that starts the download (a **Download voice model** button appears if it has not). Until then Candela cannot hear you and says "I did not hear anything."
+- **While audio is playing**, a double press skips forward by your skip distance (30 seconds unless you changed it) instead, so press once to pause first. A second double press during a listening round also skips forward.
+- **Privacy:** the microphone opens only while Candela is listening, and speech recognition happens on the phone. The spoken reply uses your selected playback voice; if that is an Azure cloud voice, the reply text (which can include the book and chapter title) is sent to Azure to be spoken.
+- The earbud path has not yet been tested with real earbuds on a phone.
 
 ## Does Candela read files from Google Drive?
 

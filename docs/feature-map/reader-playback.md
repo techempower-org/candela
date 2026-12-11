@@ -5,7 +5,7 @@
 - **Reader** (`reader/{fictionId}/{chapterId}`): the text pane, a passive view of `PlaybackController` (the route does *not* auto-load).
 - **Engine**: `EnginePlayer` (core-playback). It runs local voice engines (Piper, Kokoro and others via `@VoicePlugin`) plus BYOK Azure HD cloud voices, with a PCM cache, sleep timer, speed control and a MediaSession, so Bluetooth keys, the lock screen and Android Auto work.
 - **Reader extras**: teleprompter, Practice mode, voice-paced reading and Ask AI.
-- **Shake to revive** (v1.14.0, #1618): when the sleep timer stops playback, a quick shake within the next 60 seconds brings it back and re-arms the same timer.
+- **Shake to revive** (v1.14.0, #1618): when the sleep timer stops playback, a quick shake within the next 60 seconds brings it back and re-arms the same timer. It needs **Shake to extend** turned on (Settings → Voice & Playback); that setting also governs shake-to-extend during the fade-out.
 - **Talk to Candela** (v1.17.3): a hands-free voice loop, started from a Quick Settings tile or by a double press of an earbud button when audio is not playing. See [voice-hands-free.md](voice-hands-free.md).
 
 **(b) How a user reaches it.** Tap **Resume** on a Library card, or open a book and pick a chapter. Then use the **Playing** tab. **Voices** is where you install and switch voices.
