@@ -14,7 +14,7 @@ Entries before v0.5.12 are reconstructed from the git log — see
 **Talk to Candela, hands free.** A voice loop on Home, and a headset double press that starts it.
 
 ### Added
-- **Talk to Candela**: a new Quick Settings tile starts a voice loop. Add the tile from the Quick Settings edit screen, tap it, and say a command from a fixed list (playback and briefing commands); Candela repeats it back, you confirm, and it acts and speaks the result. It starts only from that tile: there is no launcher icon or shortcut for it yet, and the microphone is not always on. Narration pauses around the exchange. (voice-first slice 1, #1919, Flow 5949d2d0)
+- **Talk to Candela from a Quick Settings tile or a headset double press**: a voice loop, the double press when audio is not playing. Add the tile from the Quick Settings edit screen and tap it, or double press a headset or earbud media button, then say a command from a fixed list (playback and briefing commands); Candela repeats it back, you confirm, and it acts and speaks the result. There is no launcher icon or shortcut for it yet, and the microphone is not always on. Narration pauses around the exchange. (voice-first slice 1, #1919, Flow 5949d2d0)
 - A double press of a headset or earbud media button starts "Talk to Candela" (the voice loop) when audio is not playing, so the loop starts with no tap on the phone. While audio plays, a double press stays skip forward 30 seconds; every other button action is unchanged. Not yet tested on a device with real earbuds. (voice-first slice 2, Flow 5949d2d0)
 
 ## [1.17.2] -- 2026-12-09
