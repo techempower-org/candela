@@ -836,6 +836,23 @@ data class NotionConnectionUi(
 internal fun notionPaginatorRefreshKey(sourceId: String, notionConfigKey: String): String =
     if (sourceId == SourceIds.NOTION_PAT) notionConfigKey else ""
 
+/**
+ * Issue #1871 — whether Browse should show the Royal Road sign-in CTA in
+ * place of the listing. True on every tab (Search included, since #1243
+ * gates RR search on a session) while signed out, and also whenever the
+ * source itself answered AuthRequired with nothing on screen — the legacy
+ * `pref_signed_in` flag can claim "signed in" while the source's auth row
+ * is missing, which used to land on a generic "realm is unreachable"
+ * error whose Retry could never succeed.
+ */
+internal fun showRoyalRoadSignInCta(
+    sourceId: String,
+    royalRoadSignedIn: Boolean,
+    authRequired: Boolean,
+    hasItems: Boolean,
+): Boolean = sourceId == SourceIds.ROYAL_ROAD &&
+    (!royalRoadSignedIn || (authRequired && !hasItems))
+
 /** #1534 — Browse-side snapshot for the "Connect Google Drive" empty state. */
 data class GoogleDriveConnectionUi(
     val oauthAvailable: Boolean = false,
@@ -873,7 +890,7 @@ private data class ResolveTuple(
  * Everything else: when [filterState] is active, route through
  * [BrowseSource.Filtered]; otherwise fall through to the tab default.
  */
-private fun resolveSource(
+internal fun resolveSource(
     sourceId: String,
     tab: BrowseTab,
     q: String,
@@ -890,8 +907,12 @@ private fun resolveSource(
         else -> resolveDefault(tab, q, filterState)
     }
     SourceIds.ROYAL_ROAD -> when {
-        tab == BrowseTab.Search -> if (q.isBlank()) null else resolveDefault(tab, q, filterState)
+        // #1871 — search is sign-in gated too since #1243 (the source answers
+        // AuthRequired without a session), so a signed-out Search fetch can
+        // never succeed. Resolve nothing and let Browse show the sign-in CTA
+        // instead of a skeleton shimmer followed by a dead-end error.
         !royalRoadSignedIn -> null
+        tab == BrowseTab.Search -> if (q.isBlank()) null else resolveDefault(tab, q, filterState)
         else -> resolveDefault(tab, q, filterState)
     }
     SourceIds.MEMPALACE -> when {
