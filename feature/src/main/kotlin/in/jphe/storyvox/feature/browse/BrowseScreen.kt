@@ -510,14 +510,15 @@ fun BrowseScreen(
             // Issue #241 — RR listings are gated on sign-in. CTA sits ahead
             // of the SkeletonGrid branch so the user never sees a loading
             // shimmer for a request the resolver wasn't going to fire.
-            // Search stays open (the resolver in BrowseViewModel exempts
-            // it), so the CTA is suppressed when the user is on Search.
-            state.sourceId == SourceIds.ROYAL_ROAD &&
-                !state.royalRoadSignedIn &&
-                state.tab != BrowseTab.Search -> RoyalRoadSignedOutCta(
-                    onOpenSignIn = onOpenRoyalRoadSignIn,
-                    onSearchAnonymously = { viewModel.selectTab(BrowseTab.Search) },
-                )
+            // #1871 — Search is gated too since #1243, so the CTA now covers
+            // the Search tab (it used to offer "Search without signing in",
+            // which spun a skeleton into a dead-end error on a fresh install).
+            showRoyalRoadSignInCta(
+                sourceId = state.sourceId,
+                royalRoadSignedIn = state.royalRoadSignedIn,
+                authRequired = state.authRequired,
+                hasItems = state.items.isNotEmpty(),
+            ) -> RoyalRoadSignedOutCta(onOpenSignIn = onOpenRoyalRoadSignIn)
             state.isLoading && state.items.isEmpty() -> SkeletonGrid()
             state.tab == BrowseTab.Search && state.query.isBlank() && !state.filterState.isActive() ->
                 SearchHint(state.sourceId, state.visibleSources)
@@ -1515,7 +1516,6 @@ private fun ActiveWingChip(
 @Composable
 private fun RoyalRoadSignedOutCta(
     onOpenSignIn: () -> Unit,
-    onSearchAnonymously: () -> Unit,
 ) {
     val spacing = LocalSpacing.current
     Column(
@@ -1530,14 +1530,14 @@ private fun RoyalRoadSignedOutCta(
         )
         Spacer(Modifier.height(spacing.lg))
         Text(
-            "Sign in to browse Royal Road",
+            "Sign in to browse and search Royal Road",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(spacing.xs))
         Text(
-            "Storyvox uses your Royal Road session to fetch listings on your behalf — a logged-in reader, not an anonymous one. Search and paste-URL still work without signing in.",
+            "Candela uses your Royal Road session to fetch listings and search results on your behalf — a logged-in reader, not an anonymous one. Adding a fiction by its URL still works without signing in.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -1547,12 +1547,6 @@ private fun RoyalRoadSignedOutCta(
             label = "Sign in to Royal Road",
             onClick = onOpenSignIn,
             variant = BrassButtonVariant.Primary,
-        )
-        Spacer(Modifier.height(spacing.xs))
-        BrassButton(
-            label = "Search without signing in",
-            onClick = onSearchAnonymously,
-            variant = BrassButtonVariant.Text,
         )
     }
 }
