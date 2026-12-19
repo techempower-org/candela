@@ -873,7 +873,7 @@ private data class ResolveTuple(
  * Everything else: when [filterState] is active, route through
  * [BrowseSource.Filtered]; otherwise fall through to the tab default.
  */
-private fun resolveSource(
+internal fun resolveSource(
     sourceId: String,
     tab: BrowseTab,
     q: String,
@@ -889,8 +889,11 @@ private fun resolveSource(
         tab == BrowseTab.Gists -> if (githubSignedIn) BrowseSource.GitHubGists else null
         else -> resolveDefault(tab, q, filterState)
     }
+    // #1871 — every Royal Road browse request needs the session, search
+    // included: RoyalRoadSource.search returns AuthRequired without it (#1243),
+    // and RR answers an anonymous search with a Cloudflare challenge. Firing it
+    // anyway gave a new, signed-out user a search that never showed results.
     SourceIds.ROYAL_ROAD -> when {
-        tab == BrowseTab.Search -> if (q.isBlank()) null else resolveDefault(tab, q, filterState)
         !royalRoadSignedIn -> null
         else -> resolveDefault(tab, q, filterState)
     }
