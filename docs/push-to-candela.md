@@ -22,7 +22,10 @@ xclip -o | tools/candela-push -                # stdin as text
 
 # look at / manage the inbox
 tools/candela-push list
+tools/candela-push list --json                # [{id, kind, title, url, from, at}], at = epoch ms
 tools/candela-push remove 1a2b3c4d            # id prefix from `list`
+tools/candela-push remove 1a2b3c4d --dry-run  # show what would go; change nothing
+tools/candela-push clear --dry-run [--json]   # preview a clear ({would_remove, items} with --json)
 tools/candela-push clear
 tools/candela-push logout
 ```
