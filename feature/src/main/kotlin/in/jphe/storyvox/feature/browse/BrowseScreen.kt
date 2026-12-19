@@ -510,13 +510,12 @@ fun BrowseScreen(
             // Issue #241 — RR listings are gated on sign-in. CTA sits ahead
             // of the SkeletonGrid branch so the user never sees a loading
             // shimmer for a request the resolver wasn't going to fire.
-            // Search stays open (the resolver in BrowseViewModel exempts
-            // it), so the CTA is suppressed when the user is on Search.
+            // #1871 — Search is gated too (the source has required the
+            // session since #1243), so the CTA shows on every tab, Search
+            // included, and no longer offers an anonymous search.
             state.sourceId == SourceIds.ROYAL_ROAD &&
-                !state.royalRoadSignedIn &&
-                state.tab != BrowseTab.Search -> RoyalRoadSignedOutCta(
+                !state.royalRoadSignedIn -> RoyalRoadSignedOutCta(
                     onOpenSignIn = onOpenRoyalRoadSignIn,
-                    onSearchAnonymously = { viewModel.selectTab(BrowseTab.Search) },
                 )
             state.isLoading && state.items.isEmpty() -> SkeletonGrid()
             state.tab == BrowseTab.Search && state.query.isBlank() && !state.filterState.isActive() ->
@@ -1515,7 +1514,6 @@ private fun ActiveWingChip(
 @Composable
 private fun RoyalRoadSignedOutCta(
     onOpenSignIn: () -> Unit,
-    onSearchAnonymously: () -> Unit,
 ) {
     val spacing = LocalSpacing.current
     Column(
@@ -1537,7 +1535,7 @@ private fun RoyalRoadSignedOutCta(
         )
         Spacer(Modifier.height(spacing.xs))
         Text(
-            "Storyvox uses your Royal Road session to fetch listings on your behalf — a logged-in reader, not an anonymous one. Search and paste-URL still work without signing in.",
+            "Storyvox uses your Royal Road session to browse and search on your behalf — a logged-in reader, not an anonymous one. Pasting a fiction's URL still works without signing in.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -1547,12 +1545,6 @@ private fun RoyalRoadSignedOutCta(
             label = "Sign in to Royal Road",
             onClick = onOpenSignIn,
             variant = BrassButtonVariant.Primary,
-        )
-        Spacer(Modifier.height(spacing.xs))
-        BrassButton(
-            label = "Search without signing in",
-            onClick = onSearchAnonymously,
-            variant = BrassButtonVariant.Text,
         )
     }
 }
