@@ -5,6 +5,7 @@ import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
 import `in`.jphe.storyvox.feature.api.UiSleepTimerMode
 import `in`.jphe.storyvox.playback.briefing.BriefingQueueController
 import `in`.jphe.storyvox.playback.briefing.BriefingSettingsStore
+import `in`.jphe.storyvox.playback.transcribe.AsrModelProvider
 import `in`.jphe.storyvox.playback.transcribe.MicCaptureProcessor
 import java.time.ZoneId
 import javax.inject.Inject
@@ -23,7 +24,19 @@ import kotlinx.coroutines.launch
  * the ASR model and a device: the install card for 1.17.2).
  */
 @Singleton
-class MicWordsEars @Inject constructor(private val mic: MicCaptureProcessor) : VoiceEars {
+class MicWordsEars @Inject constructor(
+    private val mic: MicCaptureProcessor,
+    private val model: AsrModelProvider,
+) : VoiceEars {
+    /** The recogniser stays silent without its model (MicCaptureProcessor.start), so no model means no ears. */
+    override fun canHear(): Boolean = model.isReady()
+
+    /** The same download the reader's voice-paced switch runs; it ends in Done or Failed. */
+    override suspend fun getReady(): Boolean {
+        model.download().collect { }
+        return model.isReady()
+    }
+
     override suspend fun listenOnce(): String? {
         val words = mutableListOf<String>()
         var lastWordAt = 0L

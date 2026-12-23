@@ -103,6 +103,10 @@ object VoiceDialogue {
     const val DIDNT_UNDERSTAND = "Sorry, I did not catch that. Say help to hear what you can say."
     const val CANCELLED = "Okay, cancelled."
     const val FAILED = "Sorry, that did not work."
+    /** The speech model is not on the phone, so nothing could be heard (JP's 1.17.3 test, 12-12: "it didn't hear anything"). */
+    const val NO_MODEL = "I can't hear you yet: my speech model is not on this phone. I'm downloading it now, and I'll say when it's ready."
+    const val MODEL_READY = "I can hear you now. Double-press again and say what you want."
+    const val MODEL_FAILED = "The speech model did not download. Check the connection, then double-press to try again."
 
     /** Turn one heard phrase into a reply. A null [heard] is silence. */
     fun hear(heard: String?, facts: VoicePlayerFacts): VoiceTurn {

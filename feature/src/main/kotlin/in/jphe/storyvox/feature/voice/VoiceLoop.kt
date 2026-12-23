@@ -3,6 +3,10 @@ package `in`.jphe.storyvox.feature.voice
 /** The loop's ears: listen once and return what was said, or null for silence. */
 interface VoiceEars {
     suspend fun listenOnce(): String?
+    /** False while the ears cannot hear at all: the on-device speech model is not on the phone yet. */
+    fun canHear(): Boolean = true
+    /** Fetch what the ears need (the speech model); true when they can hear afterwards. */
+    suspend fun getReady(): Boolean = true
 }
 
 /** The loop's hands and voice: what the player is doing, doing it, and saying one sentence. */
@@ -32,6 +36,11 @@ class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
             hands.speak(if (ok) say else VoiceDialogue.FAILED)
         }
         try {
+            if (!ears.canHear()) {   // no speech model: say why, fetch it with no taps, say the outcome; never listen deaf
+                hands.speak(VoiceDialogue.NO_MODEL)
+                hands.speak(if (ears.getReady()) VoiceDialogue.MODEL_READY else VoiceDialogue.MODEL_FAILED)
+                return
+            }
             when (val turn = VoiceDialogue.hear(ears.listenOnce(), hands.facts())) {
                 is VoiceTurn.Say -> hands.speak(turn.text)
                 is VoiceTurn.Do -> act(turn.command, turn.text)
