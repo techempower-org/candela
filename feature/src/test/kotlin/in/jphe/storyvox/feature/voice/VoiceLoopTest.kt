@@ -20,11 +20,13 @@ class VoiceLoopTest {
         override suspend fun getReady(): Boolean { fetched++; return true }
     }
     /** Ears with no speech model on the phone; [fetches] says whether the download works. */
-    private class DeafEars(val fetches: Boolean) : VoiceEars {
+    private class DeafEars(val fetches: Boolean, val intact: Boolean = false) : VoiceEars {
         var listened = 0
         var fetched = 0
+        var checked = 0
         override suspend fun listenOnce(): String? { listened++; return null }
         override fun canHear() = false
+        override suspend fun checkInPlace(): Boolean { checked++; return intact }
         override suspend fun getReady(): Boolean { fetched++; return fetches }
     }
     /** Ears with no model whose preparation is driven by the test: [gate] completes it, [boom] makes it throw,
@@ -108,8 +110,27 @@ class VoiceLoopTest {
         val h = Hands(); val e = DeafEars(fetches = true)
         runBlocking { VoiceLoop(e, h).runOnce() }
         assertEquals(listOf("pauseNarr", "say:${VoiceDialogue.NO_MODEL}", "say:${VoiceDialogue.MODEL_READY}", "resumeNarr"), h.log)
+        assertEquals(1, e.checked)
         assertEquals(1, e.fetched)
         assertEquals(0, e.listened)
+    }
+
+    // review: a model fetched before the checksum marker existed is checked where it is, and no download is announced
+    @Test fun `a model already on the phone is checked quietly and the pass listens`() {
+        val h = Hands(); val e = DeafEars(fetches = true, intact = true)
+        runBlocking { VoiceLoop(e, h).runOnce() }
+        assertEquals(listOf("pauseNarr", "say:I did not hear anything.", "resumeNarr"), h.log)   // it listened: no download line
+        assertEquals(1, e.checked)
+        assertEquals(0, e.fetched)
+        assertEquals(1, e.listened)
+    }
+
+    // review: a sleep timer that ends the book during the pass (a download can outlast it) keeps the book stopped
+    @Test fun `narration is not resumed after a sleep timer ended it during the pass`() {
+        assertEquals(false, mayResumeNarration(timerAtPauseMs = 60_000L, timerNowMs = null, timerChangedByVoice = false))
+        assertEquals(true, mayResumeNarration(timerAtPauseMs = 60_000L, timerNowMs = 1_000L, timerChangedByVoice = false))
+        assertEquals(true, mayResumeNarration(timerAtPauseMs = null, timerNowMs = null, timerChangedByVoice = false))
+        assertEquals(true, mayResumeNarration(timerAtPauseMs = 60_000L, timerNowMs = null, timerChangedByVoice = true))
     }
 
     @Test fun `no speech model and the download fails - says so, never listens`() {

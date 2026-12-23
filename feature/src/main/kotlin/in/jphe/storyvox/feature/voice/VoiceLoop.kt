@@ -11,9 +11,20 @@ interface VoiceEars {
     suspend fun listenOnce(): String?
     /** False while the ears cannot hear at all: the on-device speech model is not on the phone yet. */
     fun canHear(): Boolean = true
+    /** Check what is already on the phone, with no network; true when the ears can hear afterwards. */
+    suspend fun checkInPlace(): Boolean = false
     /** Fetch what the ears need (the speech model); true when they can hear afterwards. */
     suspend fun getReady(): Boolean = true
 }
+
+/**
+ * Whether a pass may resume the narration it paused (candela#1929 review): not when a sleep timer that was running at
+ * the pause has ended since, for the timer stopped the book on purpose (a model download can outlast it). A timer the
+ * user set or cancelled by voice in this pass does not count; one cancelled on screen during the pass leaves the book
+ * paused too (play is one tap).
+ */
+internal fun mayResumeNarration(timerAtPauseMs: Long?, timerNowMs: Long?, timerChangedByVoice: Boolean): Boolean =
+    timerChangedByVoice || timerAtPauseMs == null || timerNowMs != null
 
 /** The loop's hands and voice: what the player is doing, doing it, and saying one sentence. */
 interface VoiceHands {
@@ -33,6 +44,15 @@ interface VoiceHands {
  * two seams, so it runs in a JVM test; the phone wires them to the recogniser and the player.
  */
 class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
+    /** A preparation that throws is a failed one, said as such; a cancel stays a cancel. */
+    private suspend fun quietly(step: suspend () -> Boolean): Boolean = try {
+        step()
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (t: Throwable) {
+        false
+    }
+
     suspend fun runOnce() {
         var wasPlaying = false
         var leaveAlone = false
@@ -46,15 +66,11 @@ class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
             // finally knowing narration was paused (review round 2)
             withContext(NonCancellable) { wasPlaying = hands.pauseNarration() }
             currentCoroutineContext().ensureActive()   // a pass cancelled during the pause goes no further
-            if (!ears.canHear()) {   // no speech model: say why, fetch it with no taps, say the outcome; never listen deaf
+            // a model on the phone from before the checksum marker is checked quietly first: no download is announced
+            // for files already here, and the pass goes on to listen (candela#1929 review)
+            if (!ears.canHear() && !quietly { ears.checkInPlace() }) {   // no speech model: say why, fetch it, say the outcome; never listen deaf
                 hands.speak(VoiceDialogue.NO_MODEL)
-                val ready = try {
-                    ears.getReady()
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (t: Throwable) {   // a preparation that throws is a failed one, said as such
-                    false
-                }
+                val ready = quietly { ears.getReady() }
                 hands.speak(if (ready) VoiceDialogue.MODEL_READY else VoiceDialogue.MODEL_FAILED)
                 return
             }

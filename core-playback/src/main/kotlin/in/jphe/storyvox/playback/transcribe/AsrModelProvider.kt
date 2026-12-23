@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -71,6 +72,24 @@ class AsrModelProvider @Inject constructor(
     fun isReady(): Boolean = verifiedMarker.exists() && spec.all { f ->
         val local = File(modelDir, f.localName)
         local.exists() && local.length() > 0L
+    }
+
+    /**
+     * Check the files already on the phone, with no network: true (and the marker written) when every file is there
+     * with its published sha256, so a model fetched before the check existed counts as installed without a download
+     * being announced (candela#1929 review). False when any file is missing or wrong; nothing is fetched or deleted
+     * here, [download] does that.
+     */
+    suspend fun verifyInPlace(): Boolean = withContext(Dispatchers.IO) {
+        lock.withLock {
+            if (isReady()) return@withLock true
+            val files = spec.map { it to File(modelDir, it.localName) }
+            // every file present before any is hashed: a missing one answers at once
+            val intact = files.all { (_, t) -> t.exists() && t.length() > 0L } &&
+                files.all { (f, t) -> sha256(t) == f.sha256 }
+            if (intact) verifiedMarker.writeText(MODEL_ID)
+            intact
+        }
     }
 
     /**

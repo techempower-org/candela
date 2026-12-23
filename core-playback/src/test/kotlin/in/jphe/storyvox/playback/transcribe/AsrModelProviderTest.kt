@@ -95,6 +95,31 @@ class AsrModelProviderTest {
         assertFalse(provider().isReady())
     }
 
+    // review: a model fetched before the marker existed is checked where it is, with no request, and then is ready
+    @Test fun `right files already on the phone are verified in place with no request`() = runBlocking {
+        modelDir.mkdirs()
+        bytes.forEach { (n, b) -> File(modelDir, n).writeBytes(b) }
+        val p = provider()
+        assertTrue(p.verifyInPlace())
+        assertTrue(p.isReady())
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test fun `a wrong or missing file is not verified in place, and nothing is fetched or deleted`() = runBlocking {
+        modelDir.mkdirs()
+        bytes.forEach { (n, b) -> File(modelDir, n).writeBytes(b) }
+        File(modelDir, "joiner.onnx").writeBytes(ByteArray(1000) { 7 })   // wrong
+        val p = provider()
+        assertFalse(p.verifyInPlace())
+        assertFalse(p.isReady())
+        assertTrue(File(modelDir, "joiner.onnx").exists())
+        File(modelDir, "tokens.txt").delete()                                // and one missing
+        File(modelDir, "joiner.onnx").writeBytes(bytes.getValue("joiner.onnx"))
+        assertFalse(p.verifyInPlace())
+        assertFalse(p.isReady())
+        assertTrue(requests.isEmpty())
+    }
+
     @Test fun `a wrong file already on the phone is fetched again, a right one is kept`() = runBlocking {
         modelDir.mkdirs()
         File(modelDir, "encoder.onnx").writeBytes(ByteArray(3000) { 7 })     // corrupt
