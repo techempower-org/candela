@@ -11,7 +11,7 @@ Entries before v0.5.12 are reconstructed from the git log — see
 
 ## [1.17.4] -- 2026-12-23
 
-**Talk to Candela now hears you the first time.** The voice loop fetches its speech model by itself.
+**Talk to Candela fetches its own speech model.** If the model is missing, the first press downloads it and says when it is ready, without listening; press again to talk.
 
 ### Fixed
 - **"Talk to Candela" said "I did not hear anything" when its speech model had never been downloaded.** The model came only with the reader's voice-paced switch, so a first double press or tile tap listened with nothing to listen with. Now the voice loop says it needs to download its speech model (about 45 MB), downloads it with no tap, says when it is ready or that it did not download, and never listens without it. To ask again, tap the Talk to Candela tile, or double-press while nothing is playing. The download stops after 5 minutes, and narration that was playing resumes afterwards, unless a sleep timer ended it meanwhile. (Flow 02d419c8)
