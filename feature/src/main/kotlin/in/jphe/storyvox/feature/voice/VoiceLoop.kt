@@ -1,9 +1,30 @@
 package `in`.jphe.storyvox.feature.voice
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+
 /** The loop's ears: listen once and return what was said, or null for silence. */
 interface VoiceEars {
     suspend fun listenOnce(): String?
+    /** False while the ears cannot hear at all: the on-device speech model is not on the phone yet. */
+    fun canHear(): Boolean = true
+    /** Check what is already on the phone, with no network; true when the ears can hear afterwards. */
+    suspend fun checkInPlace(): Boolean = false
+    /** Fetch what the ears need (the speech model); true when they can hear afterwards. */
+    suspend fun getReady(): Boolean = true
 }
+
+/**
+ * Whether a pass may resume the narration it paused (candela#1929 review): not when a sleep timer that was running at
+ * the pause has ended since, for the timer stopped the book on purpose (a model download can outlast it). A timer the
+ * user set or cancelled by voice in this pass does not count; one cancelled on screen during the pass leaves the book
+ * paused too (play is one tap).
+ */
+internal fun mayResumeNarration(timerAtPauseMs: Long?, timerNowMs: Long?, timerChangedByVoice: Boolean): Boolean =
+    timerChangedByVoice || timerAtPauseMs == null || timerNowMs != null
 
 /** The loop's hands and voice: what the player is doing, doing it, and saying one sentence. */
 interface VoiceHands {
@@ -23,8 +44,17 @@ interface VoiceHands {
  * two seams, so it runs in a JVM test; the phone wires them to the recogniser and the player.
  */
 class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
+    /** A preparation that throws is a failed one, said as such; a cancel stays a cancel. */
+    private suspend fun quietly(step: suspend () -> Boolean): Boolean = try {
+        step()
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (t: Throwable) {
+        false
+    }
+
     suspend fun runOnce() {
-        val wasPlaying = hands.pauseNarration()
+        var wasPlaying = false
         var leaveAlone = false
         suspend fun act(c: VoiceCommand, say: String) {
             if (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing) leaveAlone = true
@@ -32,6 +62,18 @@ class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
             hands.speak(if (ok) say else VoiceDialogue.FAILED)
         }
         try {
+            // the pause runs whole and sets wasPlaying from inside: a cancel while it suspends still leaves the
+            // finally knowing narration was paused (review round 2)
+            withContext(NonCancellable) { wasPlaying = hands.pauseNarration() }
+            currentCoroutineContext().ensureActive()   // a pass cancelled during the pause goes no further
+            // a model on the phone from before the checksum marker is checked quietly first: no download is announced
+            // for files already here, and the pass goes on to listen (candela#1929 review)
+            if (!ears.canHear() && !quietly { ears.checkInPlace() }) {   // no speech model: say why, fetch it, say the outcome; never listen deaf
+                hands.speak(VoiceDialogue.NO_MODEL)
+                val ready = quietly { ears.getReady() }
+                hands.speak(if (ready) VoiceDialogue.MODEL_READY else VoiceDialogue.MODEL_FAILED)
+                return
+            }
             when (val turn = VoiceDialogue.hear(ears.listenOnce(), hands.facts())) {
                 is VoiceTurn.Say -> hands.speak(turn.text)
                 is VoiceTurn.Do -> act(turn.command, turn.text)
@@ -45,7 +87,8 @@ class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
                 }
             }
         } finally {
-            if (wasPlaying && !leaveAlone) hands.resumeNarration()
+            // the pass can end by cancellation (the activity destroyed during a download): resume all the same
+            if (wasPlaying && !leaveAlone) withContext(NonCancellable) { hands.resumeNarration() }
         }
     }
 }
