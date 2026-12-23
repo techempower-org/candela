@@ -2,6 +2,8 @@ package `in`.jphe.storyvox.feature.voice
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /** The loop's ears: listen once and return what was said, or null for silence. */
@@ -32,7 +34,7 @@ interface VoiceHands {
  */
 class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
     suspend fun runOnce() {
-        val wasPlaying = hands.pauseNarration()
+        var wasPlaying = false
         var leaveAlone = false
         suspend fun act(c: VoiceCommand, say: String) {
             if (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing) leaveAlone = true
@@ -40,6 +42,10 @@ class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
             hands.speak(if (ok) say else VoiceDialogue.FAILED)
         }
         try {
+            // the pause runs whole and sets wasPlaying from inside: a cancel while it suspends still leaves the
+            // finally knowing narration was paused (review round 2)
+            withContext(NonCancellable) { wasPlaying = hands.pauseNarration() }
+            currentCoroutineContext().ensureActive()   // a pass cancelled during the pause goes no further
             if (!ears.canHear()) {   // no speech model: say why, fetch it with no taps, say the outcome; never listen deaf
                 hands.speak(VoiceDialogue.NO_MODEL)
                 val ready = try {

@@ -8,12 +8,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import java.security.MessageDigest
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
@@ -141,31 +143,37 @@ class AsrModelProvider @Inject constructor(
         val url = asset.url
         val part = File(target.parentFile, target.name + ".part")
         val call = http.newCall(Request.Builder().url(url).build())
-        // a cancelled collector (a voice pass's deadline, the activity gone) cancels the call, so a blocking read
-        // ends now instead of at the socket's timeout
-        val cancelHook = currentCoroutineContext()[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
         val digest = MessageDigest.getInstance("SHA-256")
-        try {
-            call.execute().use { resp ->
-                if (!resp.isSuccessful) error("HTTP ${resp.code} for $url")
-                val body = resp.body ?: error("Empty body for $url")
-                body.byteStream().use { input ->
-                    part.outputStream().use { output ->
-                        val buf = ByteArray(64 * 1024)
-                        var read = 0L
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            output.write(buf, 0, n)
-                            digest.update(buf, 0, n)
-                            read += n
-                            onBytes(read)
+        coroutineScope {
+            // A cancelled collector (a voice pass's deadline, the activity gone) cancels the call the moment it is
+            // CANCELLING, so a blocked read ends now, not at the socket's timeout or never (a server trickling bytes).
+            // A watcher, not invokeOnCompletion: completion waits for the blocked read itself (review round 2). It
+            // resumes on its own IO thread, since this one is held by the read.
+            val watcher = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                try { awaitCancellation() } finally { call.cancel() }
+            }
+            try {
+                call.execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code} for $url")
+                    val body = resp.body ?: error("Empty body for $url")
+                    body.byteStream().use { input ->
+                        part.outputStream().use { output ->
+                            val buf = ByteArray(64 * 1024)
+                            var read = 0L
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                output.write(buf, 0, n)
+                                digest.update(buf, 0, n)
+                                read += n
+                                onBytes(read)
+                            }
                         }
                     }
                 }
+            } finally {
+                watcher.cancel()
             }
-        } finally {
-            cancelHook?.dispose()
         }
         val got = digest.digest().joinToString("") { "%02x".format(it) }
         if (got != asset.sha256) {

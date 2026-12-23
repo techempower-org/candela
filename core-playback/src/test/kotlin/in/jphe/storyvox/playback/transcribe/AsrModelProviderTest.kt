@@ -4,18 +4,28 @@ import android.app.Application
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withTimeout
 import okhttp3.Interceptor
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -103,5 +113,47 @@ class AsrModelProviderTest {
         assertTrue(results.all { it == AsrModelProvider.DownloadProgress.Done })
         assertTrue(p.isReady())
         bytes.keys.forEach { assertEquals("requests for $it", 1, requests[it]?.get()) }
+    }
+
+    /**
+     * Review round 2: the deadline must end a BLOCKED read at once. The second file sends 1000 bytes, then nothing for
+     * 8 s (inside a 30 s read timeout), so the read itself blocks and no chunk arrives for emit to notice the cancel.
+     * The 1.5 s deadline must return well before the next chunk, free the lock for the next collector, and leave the
+     * first file, finished before it, kept and unfetched.
+     */
+    @Test fun `a deadline ends a blocked read at once, frees the lock, and a retry keeps the finished files`() = runBlocking {
+        val trickle = AtomicBoolean(true)
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val name = request.requestUrl!!.pathSegments.last()
+                requests.getOrPut(name) { AtomicInteger() }.incrementAndGet()
+                val r = MockResponse().setBody(Buffer().write(bytes.getValue(name)))
+                return if (name == "decoder.onnx" && trickle.getAndSet(false)) r.throttleBody(1000, 8, TimeUnit.SECONDS) else r
+            }
+        }
+        server.start()
+        try {
+            val p = AsrModelProvider(context).apply {
+                spec = bytes.keys.map {
+                    AsrModelProvider.Asset(server.url("/$it").toString(), it, bytes.getValue(it).size.toLong(), sha(bytes.getValue(it)))
+                }
+                http = OkHttpClient.Builder().readTimeout(30, TimeUnit.SECONDS).build()
+            }
+            val started = System.nanoTime()
+            val first = withTimeoutOrNull(1_500) { p.download().collect { } }
+            val tookMs = (System.nanoTime() - started) / 1_000_000
+            assertEquals("the deadline, not a finished download", null, first)
+            assertTrue("the deadline took $tookMs ms", tookMs < 6_000)
+            assertFalse(p.isReady())
+            assertEquals(AsrModelProvider.DownloadProgress.Done, withTimeout(15_000) { p.download().last() })
+            assertTrue(p.isReady())
+            assertEquals("finished before the deadline: kept", 1, requests["encoder.onnx"]?.get())
+            assertEquals(2, requests["decoder.onnx"]?.get())
+        } finally {
+            // the server's writer may still sleep in the 8 s throttle after the client hung up; shutdown waits 5 s for
+            // it and then throws, which says nothing about the client under test
+            runCatching { server.shutdown() }
+        }
     }
 }

@@ -50,6 +50,26 @@ class VoiceLoopTest {
         override suspend fun resumeNarration() { if (resumeSuspends) delay(1); log += "resumeNarr" }
         override suspend fun speak(text: String) { log += "say:$text" }
     }
+    /** Review round 2: a pause that suspends after pausing (the cancel lands inside it) still gets its resume. */
+    @Test fun `a pass cancelled while it pauses still resumes`() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val h = object : VoiceHands {
+            val log = mutableListOf<String>()
+            override suspend fun facts() = VoicePlayerFacts("Book", "Ch 1", true)
+            override suspend fun perform(command: VoiceCommand) = true
+            override suspend fun pauseNarration(): Boolean { log += "pauseNarr"; entered.complete(Unit); gate.await(); return true }
+            override suspend fun resumeNarration() { log += "resumeNarr" }
+            override suspend fun speak(text: String) { log += "say:$text" }
+        }
+        val pass = launch { VoiceLoop(Ears("what is playing"), h).runOnce() }
+        entered.await()
+        pass.cancel()
+        gate.complete(Unit)
+        pass.join()
+        assertEquals(listOf("pauseNarr", "resumeNarr"), h.log)
+    }
+
     private fun run(vararg heard: String?): List<String> {
         val h = Hands(); runBlocking { VoiceLoop(Ears(*heard), h).runOnce() }; return h.log
     }
