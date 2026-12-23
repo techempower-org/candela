@@ -1,5 +1,9 @@
 package `in`.jphe.storyvox.feature.voice
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+
 /** The loop's ears: listen once and return what was said, or null for silence. */
 interface VoiceEars {
     suspend fun listenOnce(): String?
@@ -38,7 +42,14 @@ class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
         try {
             if (!ears.canHear()) {   // no speech model: say why, fetch it with no taps, say the outcome; never listen deaf
                 hands.speak(VoiceDialogue.NO_MODEL)
-                hands.speak(if (ears.getReady()) VoiceDialogue.MODEL_READY else VoiceDialogue.MODEL_FAILED)
+                val ready = try {
+                    ears.getReady()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {   // a preparation that throws is a failed one, said as such
+                    false
+                }
+                hands.speak(if (ready) VoiceDialogue.MODEL_READY else VoiceDialogue.MODEL_FAILED)
                 return
             }
             when (val turn = VoiceDialogue.hear(ears.listenOnce(), hands.facts())) {
@@ -54,7 +65,8 @@ class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
                 }
             }
         } finally {
-            if (wasPlaying && !leaveAlone) hands.resumeNarration()
+            // the pass can end by cancellation (the activity destroyed during a download): resume all the same
+            if (wasPlaying && !leaveAlone) withContext(NonCancellable) { hands.resumeNarration() }
         }
     }
 }

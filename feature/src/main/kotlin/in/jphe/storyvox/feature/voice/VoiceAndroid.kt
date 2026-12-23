@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The phone's ears: the existing on-device streaming recogniser ([MicCaptureProcessor], sherpa-onnx), used for one
@@ -33,7 +34,9 @@ class MicWordsEars @Inject constructor(
 
     /** The same download the reader's voice-paced switch runs; it ends in Done or Failed. */
     override suspend fun getReady(): Boolean {
-        model.download().collect { }
+        // bounded: a slow or stalled server ends the pass with "did not download" instead of holding it (and the
+        // paused narration) open; finished files survive for the next double press
+        withTimeoutOrNull(PREPARE_MS) { model.download().collect { } }
         return model.isReady()
     }
 
@@ -66,6 +69,7 @@ class MicWordsEars @Inject constructor(
         const val FIRST_WORD_MS = 6_000L
         const val GAP_MS = 2_000L
         const val MAX_MS = 15_000L
+        const val PREPARE_MS = 300_000L   // 45 MB in five minutes is about 150 kB/s
     }
 }
 

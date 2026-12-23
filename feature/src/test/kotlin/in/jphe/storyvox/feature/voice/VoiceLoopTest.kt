@@ -1,6 +1,12 @@
 package `in`.jphe.storyvox.feature.voice
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -8,7 +14,9 @@ class VoiceLoopTest {
     private class Ears(vararg val heard: String?) : VoiceEars {
         private var i = 0
         var listened = 0
+        var fetched = 0
         override suspend fun listenOnce(): String? { listened++; return heard.getOrNull(i++) }
+        override suspend fun getReady(): Boolean { fetched++; return true }
     }
     /** Ears with no speech model on the phone; [fetches] says whether the download works. */
     private class DeafEars(val fetches: Boolean) : VoiceEars {
@@ -18,13 +26,28 @@ class VoiceLoopTest {
         override fun canHear() = false
         override suspend fun getReady(): Boolean { fetched++; return fetches }
     }
+    /** Ears with no model whose preparation is driven by the test: [gate] completes it, [boom] makes it throw,
+     *  [hang] makes it wait until cancelled. */
+    private class SlowEars(val boom: Boolean = false, val hang: Boolean = false) : VoiceEars {
+        val gate = CompletableDeferred<Boolean>()
+        var listened = 0
+        override suspend fun listenOnce(): String? { listened++; return null }
+        override fun canHear() = false
+        override suspend fun getReady(): Boolean {
+            if (boom) error("disk full")
+            if (hang) awaitCancellation()
+            return gate.await()
+        }
+    }
     private class Hands(val f: VoicePlayerFacts = VoicePlayerFacts("Book", "Ch 1", true)) : VoiceHands {
         val log = mutableListOf<String>()
         override suspend fun facts() = f
         var ok = true
         override suspend fun perform(command: VoiceCommand): Boolean { log += "do:$command"; return ok }
         override suspend fun pauseNarration(): Boolean { log += "pauseNarr"; return f.isPlaying }
-        override suspend fun resumeNarration() { log += "resumeNarr" }
+        /** A resume that suspends, as the real one may: under a cancelled pass it only completes if non-cancellable. */
+        var resumeSuspends = false
+        override suspend fun resumeNarration() { if (resumeSuspends) delay(1); log += "resumeNarr" }
         override suspend fun speak(text: String) { log += "say:$text" }
     }
     private fun run(vararg heard: String?): List<String> {
@@ -63,7 +86,37 @@ class VoiceLoopTest {
         val h = Hands(); val e = DeafEars(fetches = false)
         runBlocking { VoiceLoop(e, h).runOnce() }
         assertEquals(listOf("pauseNarr", "say:${VoiceDialogue.NO_MODEL}", "say:${VoiceDialogue.MODEL_FAILED}", "resumeNarr"), h.log)
+        assertEquals(1, e.fetched)
         assertEquals(0, e.listened)
+    }
+
+    @Test fun `no outcome is said before the download ends`() {
+        val h = Hands(); val e = SlowEars()
+        runBlocking {
+            val pass = launch { VoiceLoop(e, h).runOnce() }
+            repeat(5) { yield() }
+            assertEquals(listOf("pauseNarr", "say:${VoiceDialogue.NO_MODEL}"), h.log.toList())
+            e.gate.complete(true)
+            pass.join()
+        }
+        assertEquals(listOf("pauseNarr", "say:${VoiceDialogue.NO_MODEL}", "say:${VoiceDialogue.MODEL_READY}", "resumeNarr"), h.log)
+        assertEquals(0, e.listened)
+    }
+
+    @Test fun `a preparation that throws is said as failed and narration resumes`() {
+        val h = Hands(); val e = SlowEars(boom = true)
+        runBlocking { VoiceLoop(e, h).runOnce() }
+        assertEquals(listOf("pauseNarr", "say:${VoiceDialogue.NO_MODEL}", "say:${VoiceDialogue.MODEL_FAILED}", "resumeNarr"), h.log)
+    }
+
+    @Test fun `a pass cancelled during the download still resumes narration`() {
+        val h = Hands().also { it.resumeSuspends = true }; val e = SlowEars(hang = true)
+        runBlocking {
+            val pass = launch { VoiceLoop(e, h).runOnce() }
+            repeat(5) { yield() }
+            pass.cancelAndJoin()
+        }
+        assertEquals(listOf("pauseNarr", "say:${VoiceDialogue.NO_MODEL}", "resumeNarr"), h.log)
     }
 
     @Test fun `ears that can hear are not asked to fetch anything (control)`() {
@@ -71,6 +124,7 @@ class VoiceLoopTest {
         runBlocking { VoiceLoop(e, h).runOnce() }
         assertEquals(listOf("pauseNarr", "say:Playing Book, Ch 1.", "resumeNarr"), h.log)
         assertEquals(1, e.listened)
+        assertEquals(0, e.fetched)
     }
 
     @Test fun `a command that did not take effect says so, not its success line`() {
