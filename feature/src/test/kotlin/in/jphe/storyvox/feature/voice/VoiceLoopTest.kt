@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VoiceLoopTest {
@@ -68,6 +69,15 @@ class VoiceLoopTest {
         gate.complete(Unit)
         pass.join()
         assertEquals(listOf("pauseNarr", "resumeNarr"), h.log)
+    }
+
+    /** Review (PR 1929): narration resumes after the download, and a double press while audio plays skips forward,
+     *  so a retry line must name the tile, or the double press with its condition. */
+    @Test fun `the retry lines name a gesture that starts a pass while narration plays`() {
+        for (line in listOf(VoiceDialogue.MODEL_READY, VoiceDialogue.MODEL_FAILED)) {
+            assertTrue(line, "Talk to Candela tile" in line)
+            assertTrue(line, "double-press while nothing is playing" in line)
+        }
     }
 
     private fun run(vararg heard: String?): List<String> {
