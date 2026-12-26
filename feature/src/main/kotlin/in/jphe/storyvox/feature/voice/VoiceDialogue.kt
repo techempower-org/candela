@@ -123,6 +123,9 @@ object VoiceDialogue {
         }
     }
 
+    /** What is said when [c] could not be done (perform returned false): an empty feed has its own line. */
+    fun failed(c: VoiceCommand): String = if (c == VoiceCommand.PlayFeed) "Your feed is empty." else FAILED
+
     /** The answer to a repeat-back. */
     fun confirm(heard: String?, pending: VoiceCommand): VoiceTurn = when {
         heard != null && VoiceCommandParser.isYes(heard) -> VoiceTurn.Do(pending, done(pending))
