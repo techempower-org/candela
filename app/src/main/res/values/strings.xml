@@ -9,4 +9,5 @@
     <string name="deadline_channel_name">Benefits deadlines</string>
     <string name="deadline_channel_desc">Reminders before your benefits deadlines</string>
     <string name="deadline_notif_title_fallback">Benefits deadline</string>
+    <string name="voice_tile_label">Talk to Candela</string>
 </resources>

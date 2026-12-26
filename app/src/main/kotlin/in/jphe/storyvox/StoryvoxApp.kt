@@ -194,6 +194,8 @@ class StoryvoxApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        // Voice-first slice 2 (Flow 5949d2d0): a headset double press can start the voice loop.
+        `in`.jphe.storyvox.voice.VoiceWakeStarter.install(this)
         // #1392 — cancel stale PCM pre-render jobs BEFORE WorkManager
         // restarts them. On memory-constrained Samsung devices, the
         // sherpa-onnx model load (~120MB native heap) from a restarted

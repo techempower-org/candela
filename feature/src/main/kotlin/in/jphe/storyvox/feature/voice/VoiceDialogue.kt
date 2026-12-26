@@ -1,0 +1,246 @@
+package `in`.jphe.storyvox.feature.voice
+
+/**
+ * Voice-first slice 1 (Flow 5949d2d0, umbrella #1907-#1914): the pure half of the voice loop.
+ * The loop is: wake (headset double press or a hold-to-talk tile) -> listen -> [VoiceDialogue.hear]
+ * -> speak the one-sentence reply -> do the action. No network, no model beyond the on-device ASR
+ * that supplies the words, no always-on mic.
+ *
+ * Fixed vocabulary on purpose (JP corrects the wording by ear): a phrase is a command only when it
+ * matches a whole known phrase, so noise and half-heard speech do nothing. Anything that changes
+ * state (anything except a question) is repeated back and needs a spoken yes; "no", "cancel" or
+ * silence drops it.
+ */
+sealed interface VoiceCommand {
+    data object Play : VoiceCommand
+    data object Pause : VoiceCommand
+    data object Next : VoiceCommand
+    data object Previous : VoiceCommand
+    data class Seek(val seconds: Int) : VoiceCommand            // negative = back
+    data class SetSpeed(val speed: Float) : VoiceCommand
+    data class SpeedStep(val faster: Boolean) : VoiceCommand
+    data class SleepIn(val minutes: Int) : VoiceCommand
+    data object SleepEndOfChapter : VoiceCommand
+    data object CancelSleep : VoiceCommand
+    data object NowPlaying : VoiceCommand
+    data object PlayBriefing : VoiceCommand
+    data object StopBriefing : VoiceCommand
+    data object Help : VoiceCommand
+    /** Slice 5: read the newest note aloud. */
+    data object ReadLastNote : VoiceCommand
+    /** Slice 4: play the For-you feed from its top. */
+    data object PlayFeed : VoiceCommand
+    /** Slice 3: play a library book picked by title. */
+    data class PlayTitle(val fictionId: String, val title: String) : VoiceCommand
+}
+
+/** A library book the voice loop may name. */
+data class VoiceBook(val id: String, val title: String)
+
+/** What a spoken title matched in the library. */
+sealed interface TitleChoice {
+    data object None : TitleChoice
+    data class One(val book: VoiceBook) : TitleChoice
+    data class Many(val books: List<VoiceBook>) : TitleChoice
+}
+
+object VoiceTitles {
+    /** Ranks like AutoPlaybackResolver.bestTitleMatch (exact 3, prefix 2, contains 1) on normalised text; the top rank alone counts. */
+    fun choose(query: String, books: List<VoiceBook>): TitleChoice {
+        val q = VoiceCommandParser.normalise(query)
+        if (q.isEmpty()) return TitleChoice.None
+        val ranked = books.map { b ->
+            val t = VoiceCommandParser.normalise(b.title)
+            b to when { t == q -> 3; t.startsWith(q) -> 2; t.contains(q) -> 1; else -> 0 }
+        }.filter { it.second > 0 }
+        if (ranked.isEmpty()) return TitleChoice.None
+        val top = ranked.maxOf { it.second }
+        val best = ranked.filter { it.second == top }.map { it.first }.distinctBy { it.id }
+        return if (best.size == 1) TitleChoice.One(best[0]) else TitleChoice.Many(best.sortedBy { it.title })
+    }
+}
+
+/** The newest note as the voice loop may read it; [text] is the body or the transcript. */
+data class VoiceNote(val title: String, val text: String?, val transcribing: Boolean)
+
+/** What the player looks like right now: all the loop may say about it. */
+data class VoicePlayerFacts(
+    val fictionTitle: String? = null,
+    val chapterTitle: String? = null,
+    val isPlaying: Boolean = false,
+    val speed: Float = 1f,
+)
+
+/** The loop's answer to one utterance. */
+sealed interface VoiceTurn {
+    /** Speak [text], do nothing else; the dialogue is over. */
+    data class Say(val text: String) : VoiceTurn
+    /** Speak [text] (a repeat-back), then listen once more for yes or no. */
+    data class Confirm(val text: String, val command: VoiceCommand) : VoiceTurn
+    /** Do [command], then speak [text]. */
+    data class Do(val command: VoiceCommand, val text: String) : VoiceTurn
+}
+
+object VoiceCommandParser {
+    private val FILLER = setOf("please", "now", "the", "a", "my", "to", "for", "me", "hey", "candela", "okay", "ok")
+    private val NUMBERS = mapOf(
+        "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8,
+        "nine" to 9, "ten" to 10, "fifteen" to 15, "twenty" to 20, "thirty" to 30, "forty" to 40, "forty five" to 45,
+        "sixty" to 60, "ninety" to 90,
+    )
+
+    fun normalise(raw: String): String =
+        raw.lowercase().replace("now playing", "what is playing").replace(Regex("[^a-z0-9. ]"), " ").replace(Regex("\\.(?!\\d)|(?<!\\d)\\."), " ").trim().split(Regex("\\s+"))
+            .filter { it.isNotEmpty() && it !in FILLER }.joinToString(" ")
+
+    private fun number(s: String): Int? = s.toIntOrNull() ?: NUMBERS[s]
+
+    /** A command only when the WHOLE phrase is known, else null. */
+    fun parse(raw: String): VoiceCommand? {
+        // "for" is a filler word, so "for you" is joined before normalising or it would vanish
+        val t = normalise(raw.lowercase().replace(Regex("\\bfor you\\b"), "foryou"))
+        when (t) {
+            "play", "resume", "continue", "start", "keep going", "go" -> return VoiceCommand.Play
+            "pause", "stop", "hold on", "wait" -> return VoiceCommand.Pause
+            "next", "next chapter", "skip", "skip chapter" -> return VoiceCommand.Next
+            "previous", "previous chapter", "back", "last chapter", "go back" -> return VoiceCommand.Previous
+            "faster", "speed up" -> return VoiceCommand.SpeedStep(true)
+            "slower", "slow down" -> return VoiceCommand.SpeedStep(false)
+            "normal speed", "regular speed" -> return VoiceCommand.SetSpeed(1f)
+            "what is playing", "whats playing", "what is this", "now playing", "what am i listening" -> return VoiceCommand.NowPlaying
+            "briefing", "play briefing", "morning briefing", "play morning briefing" -> return VoiceCommand.PlayBriefing
+            "feed", "play feed", "foryou", "play foryou" -> return VoiceCommand.PlayFeed
+            "stop briefing", "end briefing", "stop feed", "end feed" -> return VoiceCommand.StopBriefing
+            "sleep at end of chapter", "sleep end of chapter", "sleep after this chapter" -> return VoiceCommand.SleepEndOfChapter
+            "cancel sleep", "cancel timer", "no sleep timer", "stop sleep timer" -> return VoiceCommand.CancelSleep
+            "help", "what can i say" -> return VoiceCommand.Help
+            "read last note", "read latest note", "play last note", "play latest note" -> return VoiceCommand.ReadLastNote
+        }
+        Regex("^(?:skip|go) (?:forward|ahead) (.+?)(?: seconds?)?$").matchEntire(t)?.let { m -> number(m.groupValues[1])?.let { return VoiceCommand.Seek(it) } }
+        Regex("^(?:skip|go|rewind) (?:back|backward|backwards)(?: (.+?))?(?: seconds?)?$").matchEntire(t)?.let { m ->
+            val n = if (m.groupValues[1].isEmpty()) 30 else number(m.groupValues[1]) ?: return null
+            return VoiceCommand.Seek(-n)
+        }
+        Regex("^sleep(?: timer)?(?: in| for)? ([a-z0-9]+(?: [a-z]+)??)(?: minutes?)?$").matchEntire(t)?.let { m ->
+            number(m.groupValues[1])?.takeIf { it in 1..180 }?.let { return VoiceCommand.SleepIn(it) }
+        }
+        Regex("^(?:speed|set speed) (?:to )?(.+)$").matchEntire(t)?.let { m ->
+            val s = m.groupValues[1].replace(" point ", ".").toFloatOrNull()
+            if (s != null && s in 0.5f..3f) return VoiceCommand.SetSpeed(s)
+        }
+        return null
+    }
+
+    /** The normalised title in "play|read|listen <x>", only when the phrase is not itself a known command. */
+    fun titleQuery(raw: String?): String? {
+        if (raw.isNullOrBlank() || parse(raw) != null) return null
+        return Regex("^(?:play|read|listen) (.+)$").matchEntire(normalise(raw))?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }
+    }
+
+    fun isYes(raw: String): Boolean = normalise(raw) in setOf("yes", "yeah", "yep", "do it", "confirm", "sure", "go ahead", "correct")
+    fun isNo(raw: String): Boolean = normalise(raw) in setOf("no", "nope", "cancel", "never mind", "dont", "dont do it", "stop that")
+}
+
+object VoiceDialogue {
+    const val HELP = "You can say play, pause, next, back, skip back thirty seconds, faster, slower, sleep in twenty minutes, " +
+        "what is playing, or play my briefing."
+    const val DIDNT_UNDERSTAND = "Sorry, I did not catch that. Say help to hear what you can say."
+    const val CANCELLED = "Okay, cancelled."
+    const val FAILED = "Sorry, that did not work."
+    /** The speech model is not on the phone, so nothing could be heard (JP's 1.17.3 test, 12-12: "it didn't hear anything"). */
+    const val NO_MODEL = "I can't hear you yet: my speech model is not on this phone. I'm downloading it now, and I'll say when it's ready."
+    const val MODEL_READY = "I can hear you now. To ask me something, tap the Talk to Candela tile, or double-press while nothing is playing."
+    const val MODEL_FAILED = "The speech model did not download. Check the connection, then try again: tap the Talk to Candela tile, or double-press while nothing is playing."
+
+    /** Turn one heard phrase into a reply. A null [heard] is silence. */
+    fun hear(heard: String?, facts: VoicePlayerFacts): VoiceTurn {
+        if (heard.isNullOrBlank()) return VoiceTurn.Say("I did not hear anything.")
+        val cmd = VoiceCommandParser.parse(heard) ?: return VoiceTurn.Say(DIDNT_UNDERSTAND)
+        return when (cmd) {
+            VoiceCommand.NowPlaying -> VoiceTurn.Say(nowPlaying(facts))
+            VoiceCommand.Help -> VoiceTurn.Say(HELP)
+            else -> VoiceTurn.Confirm(repeatBack(cmd), cmd)
+        }
+    }
+
+    /** What is said when [c] could not be done (perform returned false): an empty feed has its own line. */
+    fun failed(c: VoiceCommand): String = if (c == VoiceCommand.PlayFeed) "Your feed is empty." else FAILED
+    /** Slice 3: the reply to "play <query>" given the library's books. */
+    fun titleTurn(query: String, books: List<VoiceBook>): VoiceTurn = when (val c = VoiceTitles.choose(query, books)) {
+        TitleChoice.None -> VoiceTurn.Say("I could not find $query in your library.")
+        is TitleChoice.One -> VoiceCommand.PlayTitle(c.book.id, c.book.title).let { VoiceTurn.Confirm(repeatBack(it), it) }
+        is TitleChoice.Many -> {
+            val names = c.books.map { it.title }
+            val list = if (names.size <= 3) {
+                if (names.size == 2) "${names[0]} and ${names[1]}" else names.dropLast(1).joinToString(", ") + " and " + names.last()
+            } else names.take(3).joinToString(", ") + " and ${names.size - 3} more"
+            VoiceTurn.Say("I found ${names.size} books: $list. Say the full title.")
+        }
+    }
+
+    private const val NOTE_MAX_CHARS = 400
+
+    /** Slice 5: the spoken answer to "read my last note"; a question, so never confirmed. */
+    fun noteTurn(note: VoiceNote?): VoiceTurn {
+        if (note == null) return VoiceTurn.Say("You have no notes yet.")
+        val text = note.text?.trim()?.replace(Regex("\\s+"), " ")?.takeIf { it.isNotEmpty() }
+        if (text == null) {
+            return VoiceTurn.Say(if (note.transcribing) "Your last note is still being transcribed." else "Your last note has no text.")
+        }
+        val title = note.title.trim()
+        val lead = if (title.isEmpty()) "Your last note: " else "Your last note, $title: "
+        if (text.length <= NOTE_MAX_CHARS) return VoiceTurn.Say(lead + text)
+        val cut = text.lastIndexOf(' ', NOTE_MAX_CHARS).takeIf { it > NOTE_MAX_CHARS / 2 } ?: NOTE_MAX_CHARS
+        return VoiceTurn.Say(lead + text.substring(0, cut).trimEnd(' ', ',', ';', ':', '.', '-') + ". That is the start of it.")
+    }
+
+    /** The answer to a repeat-back. */
+    fun confirm(heard: String?, pending: VoiceCommand): VoiceTurn = when {
+        heard != null && VoiceCommandParser.isYes(heard) -> VoiceTurn.Do(pending, done(pending))
+        else -> VoiceTurn.Say(CANCELLED)
+    }
+
+    fun nowPlaying(f: VoicePlayerFacts): String = when {
+        f.fictionTitle.isNullOrBlank() -> "Nothing is playing."
+        f.chapterTitle.isNullOrBlank() -> "${if (f.isPlaying) "Playing" else "Paused on"} ${f.fictionTitle}."
+        else -> "${if (f.isPlaying) "Playing" else "Paused on"} ${f.fictionTitle}, ${f.chapterTitle}."
+    }
+
+    fun repeatBack(c: VoiceCommand): String = when (c) {
+        VoiceCommand.Play -> "Play. Say yes."
+        VoiceCommand.Pause -> "Pause. Say yes."
+        VoiceCommand.Next -> "Next chapter. Say yes."
+        VoiceCommand.Previous -> "Previous chapter. Say yes."
+        is VoiceCommand.Seek -> if (c.seconds < 0) "Back ${-c.seconds} seconds. Say yes." else "Forward ${c.seconds} seconds. Say yes."
+        is VoiceCommand.SetSpeed -> "Speed ${fmt(c.speed)}. Say yes."
+        is VoiceCommand.SpeedStep -> if (c.faster) "Faster. Say yes." else "Slower. Say yes."
+        is VoiceCommand.SleepIn -> "Sleep in ${c.minutes} minutes. Say yes."
+        VoiceCommand.SleepEndOfChapter -> "Sleep at the end of this chapter. Say yes."
+        VoiceCommand.CancelSleep -> "Cancel the sleep timer. Say yes."
+        VoiceCommand.PlayBriefing -> "Play your briefing. Say yes."
+        VoiceCommand.StopBriefing -> "Stop the briefing. Say yes."
+        VoiceCommand.PlayFeed -> "Play your feed. Say yes."
+        is VoiceCommand.PlayTitle -> "Play ${c.title}. Say yes."
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> error("a question is never confirmed")
+    }
+
+    fun done(c: VoiceCommand): String = when (c) {
+        VoiceCommand.Play -> "Playing."
+        VoiceCommand.Pause -> "Paused."
+        VoiceCommand.Next -> "Next chapter."
+        VoiceCommand.Previous -> "Previous chapter."
+        is VoiceCommand.Seek -> if (c.seconds < 0) "Back ${-c.seconds} seconds." else "Forward ${c.seconds} seconds."
+        is VoiceCommand.SetSpeed -> "Speed ${fmt(c.speed)}."
+        is VoiceCommand.SpeedStep -> if (c.faster) "Faster." else "Slower."
+        is VoiceCommand.SleepIn -> "Sleeping in ${c.minutes} minutes."
+        VoiceCommand.SleepEndOfChapter -> "Sleeping at the end of the chapter."
+        VoiceCommand.CancelSleep -> "Sleep timer off."
+        VoiceCommand.PlayBriefing -> "Playing your briefing."
+        VoiceCommand.StopBriefing -> "Briefing stopped."
+        VoiceCommand.PlayFeed -> "Playing your feed."
+        is VoiceCommand.PlayTitle -> "Playing ${c.title}."
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> ""
+    }
+
+    private fun fmt(s: Float): String = if (s == s.toInt().toFloat()) s.toInt().toString() else "%.2f".format(s).trimEnd('0')
+}

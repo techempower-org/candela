@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -127,8 +128,13 @@ internal fun NotesListContent(
             )
         },
         floatingActionButton = {
+            // The merged node of an ExtendedFAB reached the accessibility tree with a Button role and
+            // NO name (Robolectric semantics dump, issue #1907; docs/feature-map/voice-notes.md saw the
+            // same on a device): Voice Access and TalkBack could not say "tap Record". Name it explicitly.
+            val recordLabel = stringResource(R.string.notes_record)
             ExtendedFloatingActionButton(
                 onClick = onRecord,
+                modifier = Modifier.semantics { contentDescription = recordLabel },
                 icon = { Icon(Icons.Filled.Mic, contentDescription = null) },
                 text = { Text(stringResource(R.string.notes_record)) },
             )

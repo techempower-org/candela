@@ -8,6 +8,8 @@
 - Morning Briefing, For you feed, Scripts, Benefits, Listening stats;
 - Advanced, Developer, About.
 
+The interface speaks **English or Spanish**. The first screen asks "Choose your language · Elige tu idioma", and **Settings → Appearance → Language** switches between System default, English and Español (v1.15.0, #1466, #1585). The benefits content's Spanish terminology is provisional until a native speaker reviews it (#1771).
+
 A **Search settings** field searches every setting (`SettingsSearchIndex`). **All settings** is the legacy one-page view, kept on purpose as an escape hatch.
 
 **(b) How a user reaches it.** The **Settings** tab on the bottom bar.

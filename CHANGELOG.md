@@ -9,6 +9,36 @@ Entries before v0.5.12 are reconstructed from the git log — see
 
 ## [Unreleased]
 
+## [1.17.4] -- 2026-12-23
+
+**Talk to Candela fetches its own speech model.** If the model is missing, the first press downloads it and says when it is ready, without listening; press again to talk.
+
+### Fixed
+- **"Talk to Candela" said "I did not hear anything" when its speech model had never been downloaded.** The model came only with the reader's voice-paced switch, so a first double press or tile tap listened with nothing to listen with. Now the voice loop says it needs to download its speech model (about 45 MB), downloads it with no tap, says when it is ready or that it did not download, and never listens without it. To ask again, tap the Talk to Candela tile, or double-press while nothing is playing. The download stops after 5 minutes, and narration that was playing resumes afterwards, unless a sleep timer ended it meanwhile. (Flow 02d419c8)
+- **The speech model is checked, not just present.** Each file is checked against its published checksum before it is used, a damaged file is fetched again, and two downloads at once fetch each file once. A model downloaded before this version is checked in place, without downloading it again or saying it will, and that first pass goes on to listen.
+- **Royal Road search no longer offers a search that cannot work signed out.** Royal Road answers an anonymous search with a challenge page, so a signed-out search never returned results. The Search tab now shows the sign-in card, and says that pasting a story's URL works without signing in. (#1871)
+
+### Under the hood
+- `tools/candela-push`: `list --json`, and `--dry-run` for `clear` and `remove`. (#1885)
+
+## [1.17.3] -- 2026-12-11
+
+**Talk to Candela, hands free.** A voice loop you start from a Quick Settings tile or a headset double press.
+
+### Added
+- **Talk to Candela from a Quick Settings tile or a headset double press**: a voice loop, the double press when audio is not playing. Add the tile from the Quick Settings edit screen and tap it, or double press a headset or earbud media button, then say a command from a fixed list (playback and briefing commands); Candela repeats it back, you confirm, and it acts and speaks the result. There is no launcher icon or shortcut for it yet, and the microphone is not always on. Narration pauses around the exchange. (voice-first slice 1, #1919, Flow 5949d2d0)
+- A double press of a headset or earbud media button starts "Talk to Candela" (the voice loop) when audio is not playing, so the loop starts with no tap on the phone. While audio plays, a double press stays skip forward 30 seconds; every other button action is unchanged. Not yet tested on a device with real earbuds. (voice-first slice 2, Flow 5949d2d0)
+
+## [1.17.2] -- 2026-12-09
+
+**Record is a named button.** Voice Access and TalkBack can now say "tap Record" on the Notes list.
+
+### Fixed
+- The Notes list Record button reached the accessibility tree as a button with no name, so Android Voice Access and TalkBack could not press it by voice (#1907). It now carries its label, and a test pins the named, clickable controls on the Notes list and every Record-screen state.
+
+### Under the hood
+- Eight voice-first issues filed from a hands audit of every flow (#1907 to #1914); the voice loop starts in 1.17.3.
+
 ## [1.17.1] -- 2026-11-23
 
 **Tailnet Lantern.** The Endless LitRPG and palace daemons answer over Tailscale.
