@@ -28,6 +28,34 @@ sealed interface VoiceCommand {
     data object Help : VoiceCommand
     /** Slice 4: play the For-you feed from its top. */
     data object PlayFeed : VoiceCommand
+    /** Slice 3: play a library book picked by title. */
+    data class PlayTitle(val fictionId: String, val title: String) : VoiceCommand
+}
+
+/** A library book the voice loop may name. */
+data class VoiceBook(val id: String, val title: String)
+
+/** What a spoken title matched in the library. */
+sealed interface TitleChoice {
+    data object None : TitleChoice
+    data class One(val book: VoiceBook) : TitleChoice
+    data class Many(val books: List<VoiceBook>) : TitleChoice
+}
+
+object VoiceTitles {
+    /** Ranks like AutoPlaybackResolver.bestTitleMatch (exact 3, prefix 2, contains 1) on normalised text; the top rank alone counts. */
+    fun choose(query: String, books: List<VoiceBook>): TitleChoice {
+        val q = VoiceCommandParser.normalise(query)
+        if (q.isEmpty()) return TitleChoice.None
+        val ranked = books.map { b ->
+            val t = VoiceCommandParser.normalise(b.title)
+            b to when { t == q -> 3; t.startsWith(q) -> 2; t.contains(q) -> 1; else -> 0 }
+        }.filter { it.second > 0 }
+        if (ranked.isEmpty()) return TitleChoice.None
+        val top = ranked.maxOf { it.second }
+        val best = ranked.filter { it.second == top }.map { it.first }.distinctBy { it.id }
+        return if (best.size == 1) TitleChoice.One(best[0]) else TitleChoice.Many(best.sortedBy { it.title })
+    }
 }
 
 /** What the player looks like right now: all the loop may say about it. */
@@ -97,6 +125,12 @@ object VoiceCommandParser {
         return null
     }
 
+    /** The normalised title in "play|read|listen <x>", only when the phrase is not itself a known command. */
+    fun titleQuery(raw: String?): String? {
+        if (raw.isNullOrBlank() || parse(raw) != null) return null
+        return Regex("^(?:play|read|listen) (.+)$").matchEntire(normalise(raw))?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }
+    }
+
     fun isYes(raw: String): Boolean = normalise(raw) in setOf("yes", "yeah", "yep", "do it", "confirm", "sure", "go ahead", "correct")
     fun isNo(raw: String): Boolean = normalise(raw) in setOf("no", "nope", "cancel", "never mind", "dont", "dont do it", "stop that")
 }
@@ -125,6 +159,18 @@ object VoiceDialogue {
 
     /** What is said when [c] could not be done (perform returned false): an empty feed has its own line. */
     fun failed(c: VoiceCommand): String = if (c == VoiceCommand.PlayFeed) "Your feed is empty." else FAILED
+    /** Slice 3: the reply to "play <query>" given the library's books. */
+    fun titleTurn(query: String, books: List<VoiceBook>): VoiceTurn = when (val c = VoiceTitles.choose(query, books)) {
+        TitleChoice.None -> VoiceTurn.Say("I could not find $query in your library.")
+        is TitleChoice.One -> VoiceCommand.PlayTitle(c.book.id, c.book.title).let { VoiceTurn.Confirm(repeatBack(it), it) }
+        is TitleChoice.Many -> {
+            val names = c.books.map { it.title }
+            val list = if (names.size <= 3) {
+                if (names.size == 2) "${names[0]} and ${names[1]}" else names.dropLast(1).joinToString(", ") + " and " + names.last()
+            } else names.take(3).joinToString(", ") + " and ${names.size - 3} more"
+            VoiceTurn.Say("I found ${names.size} books: $list. Say the full title.")
+        }
+    }
 
     /** The answer to a repeat-back. */
     fun confirm(heard: String?, pending: VoiceCommand): VoiceTurn = when {
@@ -152,6 +198,7 @@ object VoiceDialogue {
         VoiceCommand.PlayBriefing -> "Play your briefing. Say yes."
         VoiceCommand.StopBriefing -> "Stop the briefing. Say yes."
         VoiceCommand.PlayFeed -> "Play your feed. Say yes."
+        is VoiceCommand.PlayTitle -> "Play ${c.title}. Say yes."
         VoiceCommand.NowPlaying, VoiceCommand.Help -> error("a question is never confirmed")
     }
 
@@ -169,6 +216,7 @@ object VoiceDialogue {
         VoiceCommand.PlayBriefing -> "Playing your briefing."
         VoiceCommand.StopBriefing -> "Briefing stopped."
         VoiceCommand.PlayFeed -> "Playing your feed."
+        is VoiceCommand.PlayTitle -> "Playing ${c.title}."
         VoiceCommand.NowPlaying, VoiceCommand.Help -> ""
     }
 

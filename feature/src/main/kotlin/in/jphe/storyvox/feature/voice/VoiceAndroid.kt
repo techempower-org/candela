@@ -5,8 +5,10 @@ import `in`.jphe.storyvox.data.repository.FollowsRepository
 import `in`.jphe.storyvox.data.source.FictionSourceIdResolver
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
 import `in`.jphe.storyvox.feature.feed.FeedLogic
+import `in`.jphe.storyvox.data.repository.LibraryRepository
 import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
 import `in`.jphe.storyvox.feature.api.UiSleepTimerMode
+import `in`.jphe.storyvox.playback.auto.AutoPlaybackResolver
 import `in`.jphe.storyvox.playback.briefing.BriefingQueueController
 import `in`.jphe.storyvox.playback.briefing.BriefingSettingsStore
 import `in`.jphe.storyvox.playback.transcribe.AsrModelProvider
@@ -88,6 +90,8 @@ class PlayerVoiceHands @Inject constructor(
     private val briefingStore: BriefingSettingsStore,
     private val follows: FollowsRepository,
     private val registry: SourcePluginRegistry,
+    private val resolver: AutoPlaybackResolver,
+    private val libraryRepo: LibraryRepository,
 ) : VoiceHands {
     // one pass at a time: the sleep timer as the pass found it, and whether the pass itself set or cancelled one
     @Volatile private var timerAtPauseMs: Long? = null
@@ -101,6 +105,13 @@ class PlayerVoiceHands @Inject constructor(
             isPlaying = s.isPlaying,
             speed = s.speed,
         )
+    }
+
+    /** The library and the follows, as one list by id (slice 3: library only, no network). */
+    override suspend fun findBooks(query: String): List<VoiceBook> {
+        val library = runCatching { libraryRepo.snapshot() }.getOrDefault(emptyList()).map { VoiceBook(it.id, it.title) }
+        val followed = runCatching { follows.snapshot() }.getOrDefault(emptyList()).map { VoiceBook(it.id, it.title) }
+        return (library + followed).distinctBy { it.id }
     }
 
     override suspend fun perform(command: VoiceCommand): Boolean {
@@ -138,6 +149,10 @@ class PlayerVoiceHands @Inject constructor(
                     )
                 }.getOrDefault(emptyList())
                 ok = briefingQueue.startWith(items = FeedLogic.queue(rows), startIndex = 0, advanceOnChapterDone = true)
+            }
+            is VoiceCommand.PlayTitle -> {
+                val t = resolver.targetForBook(command.fictionId)
+                if (t != null) playback.startListening(t.fictionId, t.chapterId, t.charOffset, autoPlay = true) else ok = false
             }
             VoiceCommand.NowPlaying, VoiceCommand.Help -> Unit   // answered, never performed
         }
