@@ -32,6 +32,8 @@ interface VoiceHands {
     /** True when the command took effect; false when it could not (e.g. a briefing with nothing to play). */
     suspend fun perform(command: VoiceCommand): Boolean
     suspend fun speak(text: String)
+    /** The newest note, or null when there are none. */
+    suspend fun lastNote(): VoiceNote? = null
     /** Library books that might match a spoken title; none by default. */
     suspend fun findBooks(query: String): List<VoiceBook> = emptyList()
     /** Pause narration so the mic does not hear the book and the reply is not talked over; true if it was playing. */
@@ -78,7 +80,8 @@ class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
             }
             val heard = ears.listenOnce()
             val titleQ = VoiceCommandParser.titleQuery(heard)
-            val first = if (titleQ != null) VoiceDialogue.titleTurn(titleQ, hands.findBooks(titleQ)) else VoiceDialogue.hear(heard, hands.facts())
+            val first = if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadLastNote) VoiceDialogue.noteTurn(hands.lastNote())
+                else if (titleQ != null) VoiceDialogue.titleTurn(titleQ, hands.findBooks(titleQ)) else VoiceDialogue.hear(heard, hands.facts())
             when (val turn = first) {
                 is VoiceTurn.Say -> hands.speak(turn.text)
                 is VoiceTurn.Do -> act(turn.command, turn.text)

@@ -1,6 +1,8 @@
 package `in`.jphe.storyvox.feature.voice
 
 import `in`.jphe.storyvox.data.briefing.BriefingPlanner
+import `in`.jphe.storyvox.data.notes.NotesRepository
+import `in`.jphe.storyvox.data.notes.TranscriptionStatus
 import `in`.jphe.storyvox.data.repository.FollowsRepository
 import `in`.jphe.storyvox.data.source.FictionSourceIdResolver
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
@@ -92,6 +94,7 @@ class PlayerVoiceHands @Inject constructor(
     private val registry: SourcePluginRegistry,
     private val resolver: AutoPlaybackResolver,
     private val libraryRepo: LibraryRepository,
+    private val notes: NotesRepository,
 ) : VoiceHands {
     // one pass at a time: the sleep timer as the pass found it, and whether the pass itself set or cancelled one
     @Volatile private var timerAtPauseMs: Long? = null
@@ -112,6 +115,14 @@ class PlayerVoiceHands @Inject constructor(
         val library = runCatching { libraryRepo.snapshot() }.getOrDefault(emptyList()).map { VoiceBook(it.id, it.title) }
         val followed = runCatching { follows.snapshot() }.getOrDefault(emptyList()).map { VoiceBook(it.id, it.title) }
         return (library + followed).distinctBy { it.id }
+    }
+
+    /** The newest note (the list is ordered by updatedAt, newest first); its words are the body, else the transcript. */
+    override suspend fun lastNote(): VoiceNote? {
+        val n = runCatching { notes.observeAll().first().firstOrNull() }.getOrNull() ?: return null
+        val text = n.body?.takeIf { it.isNotBlank() } ?: n.transcript
+        val pending = n.transcriptionStatus == TranscriptionStatus.PENDING || n.transcriptionStatus == TranscriptionStatus.RUNNING
+        return VoiceNote(title = n.title, text = text, transcribing = pending)
     }
 
     override suspend fun perform(command: VoiceCommand): Boolean {
@@ -154,7 +165,7 @@ class PlayerVoiceHands @Inject constructor(
                 val t = resolver.targetForBook(command.fictionId)
                 if (t != null) playback.startListening(t.fictionId, t.chapterId, t.charOffset, autoPlay = true) else ok = false
             }
-            VoiceCommand.NowPlaying, VoiceCommand.Help -> Unit   // answered, never performed
+            VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> Unit   // answered, never performed
         }
         return ok
     }

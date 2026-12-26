@@ -26,6 +26,8 @@ sealed interface VoiceCommand {
     data object PlayBriefing : VoiceCommand
     data object StopBriefing : VoiceCommand
     data object Help : VoiceCommand
+    /** Slice 5: read the newest note aloud. */
+    data object ReadLastNote : VoiceCommand
     /** Slice 4: play the For-you feed from its top. */
     data object PlayFeed : VoiceCommand
     /** Slice 3: play a library book picked by title. */
@@ -57,6 +59,9 @@ object VoiceTitles {
         return if (best.size == 1) TitleChoice.One(best[0]) else TitleChoice.Many(best.sortedBy { it.title })
     }
 }
+
+/** The newest note as the voice loop may read it; [text] is the body or the transcript. */
+data class VoiceNote(val title: String, val text: String?, val transcribing: Boolean)
 
 /** What the player looks like right now: all the loop may say about it. */
 data class VoicePlayerFacts(
@@ -109,6 +114,7 @@ object VoiceCommandParser {
             "sleep at end of chapter", "sleep end of chapter", "sleep after this chapter" -> return VoiceCommand.SleepEndOfChapter
             "cancel sleep", "cancel timer", "no sleep timer", "stop sleep timer" -> return VoiceCommand.CancelSleep
             "help", "what can i say" -> return VoiceCommand.Help
+            "read last note", "read latest note", "play last note", "play latest note" -> return VoiceCommand.ReadLastNote
         }
         Regex("^(?:skip|go) (?:forward|ahead) (.+?)(?: seconds?)?$").matchEntire(t)?.let { m -> number(m.groupValues[1])?.let { return VoiceCommand.Seek(it) } }
         Regex("^(?:skip|go|rewind) (?:back|backward|backwards)(?: (.+?))?(?: seconds?)?$").matchEntire(t)?.let { m ->
@@ -172,6 +178,22 @@ object VoiceDialogue {
         }
     }
 
+    private const val NOTE_MAX_CHARS = 400
+
+    /** Slice 5: the spoken answer to "read my last note"; a question, so never confirmed. */
+    fun noteTurn(note: VoiceNote?): VoiceTurn {
+        if (note == null) return VoiceTurn.Say("You have no notes yet.")
+        val text = note.text?.trim()?.replace(Regex("\\s+"), " ")?.takeIf { it.isNotEmpty() }
+        if (text == null) {
+            return VoiceTurn.Say(if (note.transcribing) "Your last note is still being transcribed." else "Your last note has no text.")
+        }
+        val title = note.title.trim()
+        val lead = if (title.isEmpty()) "Your last note: " else "Your last note, $title: "
+        if (text.length <= NOTE_MAX_CHARS) return VoiceTurn.Say(lead + text)
+        val cut = text.lastIndexOf(' ', NOTE_MAX_CHARS).takeIf { it > NOTE_MAX_CHARS / 2 } ?: NOTE_MAX_CHARS
+        return VoiceTurn.Say(lead + text.substring(0, cut).trimEnd(' ', ',', ';', ':', '.', '-') + ". That is the start of it.")
+    }
+
     /** The answer to a repeat-back. */
     fun confirm(heard: String?, pending: VoiceCommand): VoiceTurn = when {
         heard != null && VoiceCommandParser.isYes(heard) -> VoiceTurn.Do(pending, done(pending))
@@ -199,7 +221,7 @@ object VoiceDialogue {
         VoiceCommand.StopBriefing -> "Stop the briefing. Say yes."
         VoiceCommand.PlayFeed -> "Play your feed. Say yes."
         is VoiceCommand.PlayTitle -> "Play ${c.title}. Say yes."
-        VoiceCommand.NowPlaying, VoiceCommand.Help -> error("a question is never confirmed")
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> error("a question is never confirmed")
     }
 
     fun done(c: VoiceCommand): String = when (c) {
@@ -217,7 +239,7 @@ object VoiceDialogue {
         VoiceCommand.StopBriefing -> "Briefing stopped."
         VoiceCommand.PlayFeed -> "Playing your feed."
         is VoiceCommand.PlayTitle -> "Playing ${c.title}."
-        VoiceCommand.NowPlaying, VoiceCommand.Help -> ""
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> ""
     }
 
     private fun fmt(s: Float): String = if (s == s.toInt().toFloat()) s.toInt().toString() else "%.2f".format(s).trimEnd('0')
