@@ -82,11 +82,12 @@ class ChatViewModelTest {
         settings: FakeSettingsRepo = FakeSettingsRepo(),
         memory: FakeFictionMemoryRepo = FakeFictionMemoryRepo(),
         fictionRepo: FakeFictionRepo = FakeFictionRepo(fictionId, fictionTitle),
+        playback: FakePlayback = FakePlayback(playbackState),
     ): Triple<ChatViewModel, FakeSessionRepo, FakeFictionMemoryRepo> {
         val vm = ChatViewModel(
             sessionRepo = session,
             fictionRepo = fictionRepo,
-            playback = FakePlayback(playbackState),
+            playback = playback,
             configFlow = flowOf(config),
             settingsRepo = settings,
             memoryRepo = memory,
@@ -230,6 +231,84 @@ class ChatViewModelTest {
         assertTrue(err is ChatError.AuthFailed)
         // streaming cleared even on error.
         assertNull(vm.uiState.value.streaming)
+    }
+
+    // ── Slice 6 (Flow 5949d2d0, voice-first): chat replies read aloud automatically ──
+
+    @Test
+    fun `read-back text is the trimmed reply, and nothing when off or blank`() {
+        assertEquals("Hello, reader.", ChatReadBack.textToSpeak(auto = true, reply = "  Hello, reader.\n"))
+        assertNull(ChatReadBack.textToSpeak(auto = false, reply = "Hello, reader."))
+        assertNull(ChatReadBack.textToSpeak(auto = true, reply = "   "))
+        assertNull(ChatReadBack.textToSpeak(auto = true, reply = ""))
+    }
+
+    @Test
+    fun `auto read-back speaks the finished reply once`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Hello, ", "reader.")), playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+
+        vm.send("What just happened?")
+        advanceUntilIdle()
+
+        assertEquals(listOf("Hello, reader."), playback.spoken)
+    }
+
+    @Test
+    fun `auto read-back is off by default and a reply is then not spoken`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Hello, ", "reader.")), playback = playback)
+        collectUiState(vm)
+
+        assertEquals(false, vm.autoReadAloud.value)
+        vm.send("What just happened?")
+        advanceUntilIdle()
+
+        assertTrue(playback.spoken.isEmpty())
+    }
+
+    @Test
+    fun `a failed reply is not read aloud`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val session = FakeSessionRepo(throwOnChat = LlmError.AuthFailed(ProviderId.Claude, "bad key"))
+        val (vm, _, _) = makeViewModel(session = session, playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+
+        vm.send("hi")
+        advanceUntilIdle()
+
+        assertTrue(playback.spoken.isEmpty())
+    }
+
+    @Test
+    fun `an empty reply is not read aloud`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("  ")), playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+
+        vm.send("hi")
+        advanceUntilIdle()
+
+        assertTrue(playback.spoken.isEmpty())
+    }
+
+    @Test
+    fun `turning auto read-back off stops the reply being read`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Hello, reader.")), playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.send("hi")
+        advanceUntilIdle()
+
+        vm.setAutoReadAloud(false)
+
+        assertEquals(1, playback.stopped)
+        assertEquals(false, vm.autoReadAloud.value)
     }
 
     @Test
@@ -769,8 +848,10 @@ private class FakePlayback(initial: UiPlaybackState) : PlaybackControllerUi {
     ) = Unit
     override fun startSleepTimer(mode: UiSleepTimerMode) = Unit
     override fun cancelSleepTimer() = Unit
-    override suspend fun speakText(text: String) = Unit
-    override fun stopSpeaking() = Unit
+    val spoken: MutableList<String> = mutableListOf()
+    var stopped: Int = 0
+    override suspend fun speakText(text: String) { spoken += text }
+    override fun stopSpeaking() { stopped++ }
     override fun bookmarkHere() = Unit
     override fun clearBookmark() = Unit
     override fun jumpToBookmark() = Unit
