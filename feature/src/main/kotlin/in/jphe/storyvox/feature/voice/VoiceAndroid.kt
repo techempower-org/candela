@@ -121,6 +121,7 @@ class PlayerVoiceHands @Inject constructor(
                 ok = if (prebuilt != null) briefingQueue.startWith(prebuilt, advanceOnChapterDone = true) else briefingQueue.start(current.config)
             }
             VoiceCommand.StopBriefing -> { briefingQueue.stop(); playback.pause() }   // stop() clears the queue only, not the player
+            is VoiceCommand.PlayTitle -> Unit   // STUB
             VoiceCommand.NowPlaying, VoiceCommand.Help -> Unit   // answered, never performed
         }
         return ok

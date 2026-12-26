@@ -26,6 +26,20 @@ sealed interface VoiceCommand {
     data object PlayBriefing : VoiceCommand
     data object StopBriefing : VoiceCommand
     data object Help : VoiceCommand
+    data class PlayTitle(val fictionId: String, val title: String) : VoiceCommand
+}
+
+data class VoiceBook(val id: String, val title: String)
+
+sealed interface TitleChoice {
+    data object None : TitleChoice
+    data class One(val book: VoiceBook) : TitleChoice
+    data class Many(val books: List<VoiceBook>) : TitleChoice
+}
+
+// STUB (red proof only): always wrong
+object VoiceTitles {
+    fun choose(query: String, books: List<VoiceBook>): TitleChoice = TitleChoice.None
 }
 
 /** What the player looks like right now: all the loop may say about it. */
@@ -93,6 +107,9 @@ object VoiceCommandParser {
         return null
     }
 
+    // STUB: never a title query
+    fun titleQuery(raw: String?): String? = null
+
     fun isYes(raw: String): Boolean = normalise(raw) in setOf("yes", "yeah", "yep", "do it", "confirm", "sure", "go ahead", "correct")
     fun isNo(raw: String): Boolean = normalise(raw) in setOf("no", "nope", "cancel", "never mind", "dont", "dont do it", "stop that")
 }
@@ -119,6 +136,9 @@ object VoiceDialogue {
         }
     }
 
+    // STUB: says nothing
+    fun titleTurn(query: String, books: List<VoiceBook>): VoiceTurn = VoiceTurn.Say("")
+
     /** The answer to a repeat-back. */
     fun confirm(heard: String?, pending: VoiceCommand): VoiceTurn = when {
         heard != null && VoiceCommandParser.isYes(heard) -> VoiceTurn.Do(pending, done(pending))
@@ -144,6 +164,7 @@ object VoiceDialogue {
         VoiceCommand.CancelSleep -> "Cancel the sleep timer. Say yes."
         VoiceCommand.PlayBriefing -> "Play your briefing. Say yes."
         VoiceCommand.StopBriefing -> "Stop the briefing. Say yes."
+        is VoiceCommand.PlayTitle -> ""
         VoiceCommand.NowPlaying, VoiceCommand.Help -> error("a question is never confirmed")
     }
 
@@ -160,6 +181,7 @@ object VoiceDialogue {
         VoiceCommand.CancelSleep -> "Sleep timer off."
         VoiceCommand.PlayBriefing -> "Playing your briefing."
         VoiceCommand.StopBriefing -> "Briefing stopped."
+        is VoiceCommand.PlayTitle -> ""
         VoiceCommand.NowPlaying, VoiceCommand.Help -> ""
     }
 

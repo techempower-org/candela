@@ -32,6 +32,7 @@ interface VoiceHands {
     /** True when the command took effect; false when it could not (e.g. a briefing with nothing to play). */
     suspend fun perform(command: VoiceCommand): Boolean
     suspend fun speak(text: String)
+    suspend fun findBooks(query: String): List<VoiceBook> = emptyList()
     /** Pause narration so the mic does not hear the book and the reply is not talked over; true if it was playing. */
     suspend fun pauseNarration(): Boolean
     suspend fun resumeNarration()
