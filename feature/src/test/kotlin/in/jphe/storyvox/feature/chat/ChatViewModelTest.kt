@@ -307,8 +307,70 @@ class ChatViewModelTest {
 
         vm.setAutoReadAloud(false)
 
+        advanceUntilIdle()
         assertEquals(1, playback.stopped)
         assertEquals(false, vm.autoReadAloud.value)
+        assertNull(vm.uiState.value.readingText)
+    }
+
+    @Test
+    fun `switching auto read-back off with nothing being read does not call stop`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(playback = playback)
+        vm.setAutoReadAloud(true)
+        vm.setAutoReadAloud(false)
+        assertEquals(0, playback.stopped)
+    }
+
+    @Test
+    fun `chapter audio is paused before an automatic read-back speaks`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Hello, reader.")), playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+
+        vm.send("hi")
+        advanceUntilIdle()
+
+        assertEquals(listOf("pause", "speak:Hello, reader."), playback.log)
+    }
+
+    @Test
+    fun `switching auto read-back off while the reply is still streaming speaks nothing`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Hello, ", "reader."), gate = gate), playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.send("hi")
+        advanceUntilIdle() // first token out, parked on the gate
+
+        vm.setAutoReadAloud(false)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(playback.log.isEmpty())
+    }
+
+    @Test
+    fun `a replaced stream does not speak its old reply`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val oldGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val session = FakeSessionRepo(tokens = listOf("A", "A2"), gate = oldGate)
+        val (vm, _, _) = makeViewModel(session = session, playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.send("first")
+        advanceUntilIdle() // first stream emits "A", parks on oldGate
+
+        session.tokens = listOf("B")
+        session.gate = null
+        vm.send("second")
+        advanceUntilIdle()
+        oldGate.complete(Unit) // the cancelled first job unwinds now
+        advanceUntilIdle()
+
+        assertEquals(listOf("B"), playback.spoken)
     }
 
     @Test
@@ -826,7 +888,8 @@ private class FakePlayback(initial: UiPlaybackState) : PlaybackControllerUi {
     override val chapterText: Flow<String> = flowOf("")
     override val recapPlayback: Flow<UiRecapPlaybackState> = flowOf(UiRecapPlaybackState.Idle)
     override fun play() = Unit
-    override fun pause() = Unit
+    val log: MutableList<String> = mutableListOf()
+    override fun pause() { log += "pause" }
     override fun seekTo(ms: Long) = Unit
     override fun seekToChar(charOffset: Int) = Unit
     override fun skipForward() = Unit
@@ -850,7 +913,7 @@ private class FakePlayback(initial: UiPlaybackState) : PlaybackControllerUi {
     override fun cancelSleepTimer() = Unit
     val spoken: MutableList<String> = mutableListOf()
     var stopped: Int = 0
-    override suspend fun speakText(text: String) { spoken += text }
+    override suspend fun speakText(text: String) { spoken += text; log += "speak:$text" }
     override fun stopSpeaking() { stopped++ }
     override fun bookmarkHere() = Unit
     override fun clearBookmark() = Unit
