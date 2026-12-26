@@ -463,6 +463,7 @@ class ChatViewModelTest {
         val playback = FakePlayback(playbackOf())
         val (vm, _, _) = makeViewModel(playback = playback)
         collectUiState(vm)
+        advanceUntilIdle() // the view model's own Idle collector has run, so it cannot clear the text below
         vm.setAutoReadAloud(true)
         vm.readAloud("A bubble the user tapped.")
         advanceUntilIdle()
