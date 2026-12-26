@@ -373,6 +373,62 @@ class ChatViewModelTest {
         assertEquals(listOf("B"), playback.spoken)
     }
 
+    // ── CodeRabbit threads on #1935 ──
+
+    @Test
+    fun `switching auto read-back off cancels a reply whose voice is still loading`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        playback.speakGate = gate
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Hello, reader.")), playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.send("hi")
+        advanceUntilIdle() // speakText has started and waits for the voice
+
+        vm.setAutoReadAloud(false)
+        gate.complete(Unit) // the voice finishes loading
+        advanceUntilIdle()
+
+        assertEquals(listOf("pause", "speak:Hello, reader."), playback.log) // no "done:" line: the speech was cancelled
+    }
+
+    @Test
+    fun `a failed partial reply is not read even if the error banner is dismissed while memory is recorded`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val memory = FakeFictionMemoryRepo()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        memory.recordGate = gate
+        val session = FakeSessionRepo(
+            tokens = listOf("Vin is a Mistborn who works with the crew."),
+            throwAfterTokens = LlmError.Transport(ProviderId.Claude, IllegalStateException("eof")),
+        )
+        val (vm, _, _) = makeViewModel(session = session, memory = memory, playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.send("Tell me about Vin")
+        advanceUntilIdle() // stream failed, banner set, memory recording parked
+
+        vm.dismissError()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(playback.spoken.isEmpty())
+    }
+
+    @Test
+    fun `the reply being read keeps the stored turn text as its identity so its bubble can show Stop`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("  Hello, reader.\n")), playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.send("hi")
+        advanceUntilIdle()
+
+        assertEquals(listOf("Hello, reader."), playback.spoken) // the spoken words are trimmed
+        assertEquals(vm.uiState.value.turns.last().text, vm.uiState.value.readingText) // the bubble match is on the stored text
+    }
+
     @Test
     fun `dismissError clears the banner`() = runTest(dispatcher) {
         val session = FakeSessionRepo(throwOnChat = LlmError.Transport(ProviderId.Claude, IllegalStateException("eof")))
@@ -605,6 +661,8 @@ class ChatViewModelTest {
 private class FakeSessionRepo(
     var tokens: List<String> = emptyList(),
     var throwOnChat: Throwable? = null,
+    /** Thrown after every token was emitted: a stream that fails part-way. */
+    var throwAfterTokens: Throwable? = null,
     /** Issue #1057 — when non-null, the stream emits its first token,
      *  then suspends on [gate] before continuing. Lets a test wedge a
      *  second send() in between to reproduce the cancel-replace race
@@ -666,6 +724,7 @@ private class FakeSessionRepo(
             // requires.
             if (index == 0) gate?.await()
         }
+        throwAfterTokens?.let { throw it }
         // On clean completion, the real repo persists the assistant
         // turn — replicate so observeMessages reflects history.
         messages.update { it + LlmMessage(LlmMessage.Role.assistant, buf.toString()) }
@@ -913,7 +972,12 @@ private class FakePlayback(initial: UiPlaybackState) : PlaybackControllerUi {
     override fun cancelSleepTimer() = Unit
     val spoken: MutableList<String> = mutableListOf()
     var stopped: Int = 0
-    override suspend fun speakText(text: String) { spoken += text; log += "speak:$text" }
+    /** When set, speakText parks here after starting, like a voice that is still loading. */
+    var speakGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    override suspend fun speakText(text: String) {
+        spoken += text; log += "speak:$text"
+        speakGate?.let { it.await(); log += "done:$text" }
+    }
     override fun stopSpeaking() { stopped++ }
     override fun bookmarkHere() = Unit
     override fun clearBookmark() = Unit
@@ -1069,6 +1133,9 @@ private class FakeFictionMemoryRepo : FictionMemoryRepository {
         )
     }
 
+    /** When set, recordEntity parks here (memory recording still pending). */
+    var recordGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     override suspend fun recordEntity(
         fictionId: String,
         entityType: FictionMemoryEntry.Kind,
@@ -1077,6 +1144,7 @@ private class FakeFictionMemoryRepo : FictionMemoryRepository {
         firstSeenChapterIndex: Int?,
         userEdited: Boolean,
     ) {
+        recordGate?.await()
         val key = fictionId to name.trim()
         if (!userEdited) {
             val existing = entries[key]
