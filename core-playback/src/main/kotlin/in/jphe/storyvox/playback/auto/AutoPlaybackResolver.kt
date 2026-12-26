@@ -77,7 +77,7 @@ class AutoPlaybackResolver @Inject constructor(
     /** Resolve a whole book to its resume point: the saved chapter+offset if
      *  there is one, else the first chapter at offset 0. Null when the book has
      *  no chapters cached yet (nothing to play). */
-    private suspend fun targetForBook(fictionId: String): PlayTarget? {
+    suspend fun targetForBook(fictionId: String): PlayTarget? {
         val saved = runCatching { positionRepo.load(fictionId) }.getOrNull()
         if (saved != null) {
             return PlayTarget(fictionId, saved.chapterId, saved.charOffset)
