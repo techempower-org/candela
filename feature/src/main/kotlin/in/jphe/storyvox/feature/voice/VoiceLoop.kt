@@ -59,9 +59,9 @@ class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
         var wasPlaying = false
         var leaveAlone = false
         suspend fun act(c: VoiceCommand, say: String) {
-            if (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing || c is VoiceCommand.PlayTitle) leaveAlone = true
+            if (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing || c is VoiceCommand.PlayTitle || c is VoiceCommand.PlayFeed) leaveAlone = true
             val ok = hands.perform(c)
-            hands.speak(if (ok) say else VoiceDialogue.FAILED)
+            hands.speak(if (ok) say else VoiceDialogue.failed(c))
         }
         try {
             // the pause runs whole and sets wasPlaying from inside: a cancel while it suspends still leaves the

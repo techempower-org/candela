@@ -26,6 +26,8 @@ sealed interface VoiceCommand {
     data object PlayBriefing : VoiceCommand
     data object StopBriefing : VoiceCommand
     data object Help : VoiceCommand
+    /** Slice 4: play the For-you feed from its top. */
+    data object PlayFeed : VoiceCommand
     /** Slice 3: play a library book picked by title. */
     data class PlayTitle(val fictionId: String, val title: String) : VoiceCommand
 }
@@ -90,7 +92,8 @@ object VoiceCommandParser {
 
     /** A command only when the WHOLE phrase is known, else null. */
     fun parse(raw: String): VoiceCommand? {
-        val t = normalise(raw)
+        // "for" is a filler word, so "for you" is joined before normalising or it would vanish
+        val t = normalise(raw.lowercase().replace(Regex("\\bfor you\\b"), "foryou"))
         when (t) {
             "play", "resume", "continue", "start", "keep going", "go" -> return VoiceCommand.Play
             "pause", "stop", "hold on", "wait" -> return VoiceCommand.Pause
@@ -101,7 +104,8 @@ object VoiceCommandParser {
             "normal speed", "regular speed" -> return VoiceCommand.SetSpeed(1f)
             "what is playing", "whats playing", "what is this", "now playing", "what am i listening" -> return VoiceCommand.NowPlaying
             "briefing", "play briefing", "morning briefing", "play morning briefing" -> return VoiceCommand.PlayBriefing
-            "stop briefing", "end briefing" -> return VoiceCommand.StopBriefing
+            "feed", "play feed", "foryou", "play foryou" -> return VoiceCommand.PlayFeed
+            "stop briefing", "end briefing", "stop feed", "end feed" -> return VoiceCommand.StopBriefing
             "sleep at end of chapter", "sleep end of chapter", "sleep after this chapter" -> return VoiceCommand.SleepEndOfChapter
             "cancel sleep", "cancel timer", "no sleep timer", "stop sleep timer" -> return VoiceCommand.CancelSleep
             "help", "what can i say" -> return VoiceCommand.Help
@@ -153,6 +157,8 @@ object VoiceDialogue {
         }
     }
 
+    /** What is said when [c] could not be done (perform returned false): an empty feed has its own line. */
+    fun failed(c: VoiceCommand): String = if (c == VoiceCommand.PlayFeed) "Your feed is empty." else FAILED
     /** Slice 3: the reply to "play <query>" given the library's books. */
     fun titleTurn(query: String, books: List<VoiceBook>): VoiceTurn = when (val c = VoiceTitles.choose(query, books)) {
         TitleChoice.None -> VoiceTurn.Say("I could not find $query in your library.")
@@ -191,6 +197,7 @@ object VoiceDialogue {
         VoiceCommand.CancelSleep -> "Cancel the sleep timer. Say yes."
         VoiceCommand.PlayBriefing -> "Play your briefing. Say yes."
         VoiceCommand.StopBriefing -> "Stop the briefing. Say yes."
+        VoiceCommand.PlayFeed -> "Play your feed. Say yes."
         is VoiceCommand.PlayTitle -> "Play ${c.title}. Say yes."
         VoiceCommand.NowPlaying, VoiceCommand.Help -> error("a question is never confirmed")
     }
@@ -208,6 +215,7 @@ object VoiceDialogue {
         VoiceCommand.CancelSleep -> "Sleep timer off."
         VoiceCommand.PlayBriefing -> "Playing your briefing."
         VoiceCommand.StopBriefing -> "Briefing stopped."
+        VoiceCommand.PlayFeed -> "Playing your feed."
         is VoiceCommand.PlayTitle -> "Playing ${c.title}."
         VoiceCommand.NowPlaying, VoiceCommand.Help -> ""
     }
