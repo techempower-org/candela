@@ -431,7 +431,9 @@ class ChatViewModel @Inject constructor(
     /** Voice-first slice 6: speak each reply that finishes cleanly. Turning it off also stops a reply being read. */
     fun setAutoReadAloud(on: Boolean) {
         _autoReadAloud.value = on
-        if (!on && _readingText.value != null) stopReadAloud()
+        // only an automatic read: its speak may still be waiting for the voice after the engine's Idle (for the reply it
+        // replaced) cleared _readingText, and a read the user started by hand is never touched
+        if (!on && readingIsAutomatic && (readJob?.isActive == true || _readingText.value != null)) stopReadAloud()
     }
 
     /** The newest stream that failed. A failure is caught upstream of onCompletion (which then sees no cause), and the
@@ -444,7 +446,7 @@ class ChatViewModel @Inject constructor(
         // speakText's contract: the caller pauses fiction playback first, or the reply talks over the chapter
         playback.pause()
         // the stored turn text (untrimmed) is the identity the bubble matches on; only the spoken words are trimmed
-        startReading(identity = reply, speech = text)
+        startReading(identity = reply, speech = text, automatic = true)
     }
 
     /** What both stream paths do when their stream ends: clear the bubble, record, and (cleanly, still current) read back. */
@@ -468,8 +470,12 @@ class ChatViewModel @Inject constructor(
     /** The speak job, kept so a stop also cancels a speak still waiting for its voice to load. */
     private var readJob: Job? = null
 
-    private fun startReading(identity: String, speech: String) {
+    /** True while the current read was started by auto read-back, false for one the user started. */
+    private var readingIsAutomatic = false
+
+    private fun startReading(identity: String, speech: String, automatic: Boolean = false) {
         if (speech.isBlank()) return
+        readingIsAutomatic = automatic
         _readingText.value = identity
         readJob?.cancel()
         readJob = viewModelScope.launch { playback.speakText(speech) }
@@ -479,6 +485,7 @@ class ChatViewModel @Inject constructor(
     fun stopReadAloud() {
         readJob?.cancel()
         readJob = null
+        readingIsAutomatic = false
         _readingText.value = null
         playback.stopSpeaking()
     }
