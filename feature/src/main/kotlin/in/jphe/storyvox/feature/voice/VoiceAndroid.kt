@@ -4,6 +4,9 @@ import `in`.jphe.storyvox.data.briefing.BriefingPlanner
 import `in`.jphe.storyvox.data.notes.NotesRepository
 import `in`.jphe.storyvox.data.notes.TranscriptionStatus
 import `in`.jphe.storyvox.data.repository.FollowsRepository
+import `in`.jphe.storyvox.data.source.FictionSourceIdResolver
+import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
+import `in`.jphe.storyvox.feature.feed.FeedLogic
 import `in`.jphe.storyvox.data.repository.LibraryRepository
 import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
 import `in`.jphe.storyvox.feature.api.UiSleepTimerMode
@@ -87,9 +90,10 @@ class PlayerVoiceHands @Inject constructor(
     private val playback: PlaybackControllerUi,
     private val briefingQueue: BriefingQueueController,
     private val briefingStore: BriefingSettingsStore,
+    private val follows: FollowsRepository,
+    private val registry: SourcePluginRegistry,
     private val resolver: AutoPlaybackResolver,
     private val libraryRepo: LibraryRepository,
-    private val followsRepo: FollowsRepository,
     private val notes: NotesRepository,
 ) : VoiceHands {
     // one pass at a time: the sleep timer as the pass found it, and whether the pass itself set or cancelled one
@@ -109,8 +113,8 @@ class PlayerVoiceHands @Inject constructor(
     /** The library and the follows, as one list by id (slice 3: library only, no network). */
     override suspend fun findBooks(query: String): List<VoiceBook> {
         val library = runCatching { libraryRepo.snapshot() }.getOrDefault(emptyList()).map { VoiceBook(it.id, it.title) }
-        val follows = runCatching { followsRepo.snapshot() }.getOrDefault(emptyList()).map { VoiceBook(it.id, it.title) }
-        return (library + follows).distinctBy { it.id }
+        val followed = runCatching { follows.snapshot() }.getOrDefault(emptyList()).map { VoiceBook(it.id, it.title) }
+        return (library + followed).distinctBy { it.id }
     }
 
     /** The newest note (the list is ordered by updatedAt, newest first); its words are the body, else the transcript. */
@@ -145,6 +149,18 @@ class PlayerVoiceHands @Inject constructor(
                 ok = if (prebuilt != null) briefingQueue.startWith(prebuilt, advanceOnChapterDone = true) else briefingQueue.start(current.config)
             }
             VoiceCommand.StopBriefing -> { briefingQueue.stop(); playback.pause() }   // stop() clears the queue only, not the player
+            VoiceCommand.PlayFeed -> {
+                // the same list and queue as FeedViewModel.playFrom(0)
+                val labels = registry.all.associate { it.id to it.displayName }
+                val rows = runCatching {
+                    FeedLogic.rows(
+                        unread = follows.unreadChapters(FeedLogic.FEED_LIMIT),
+                        sourceIdOf = FictionSourceIdResolver::resolveByShape,
+                        labelOf = labels::get,
+                    )
+                }.getOrDefault(emptyList())
+                ok = briefingQueue.startWith(items = FeedLogic.queue(rows), startIndex = 0, advanceOnChapterDone = true)
+            }
             is VoiceCommand.PlayTitle -> {
                 val t = resolver.targetForBook(command.fictionId)
                 if (t != null) playback.startListening(t.fictionId, t.chapterId, t.charOffset, autoPlay = true) else ok = false
