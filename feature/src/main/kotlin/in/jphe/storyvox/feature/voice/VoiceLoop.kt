@@ -32,6 +32,8 @@ interface VoiceHands {
     /** True when the command took effect; false when it could not (e.g. a briefing with nothing to play). */
     suspend fun perform(command: VoiceCommand): Boolean
     suspend fun speak(text: String)
+    /** Library books that might match a spoken title; none by default. */
+    suspend fun findBooks(query: String): List<VoiceBook> = emptyList()
     /** Pause narration so the mic does not hear the book and the reply is not talked over; true if it was playing. */
     suspend fun pauseNarration(): Boolean
     suspend fun resumeNarration()
@@ -57,7 +59,7 @@ class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
         var wasPlaying = false
         var leaveAlone = false
         suspend fun act(c: VoiceCommand, say: String) {
-            if (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing) leaveAlone = true
+            if (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing || c is VoiceCommand.PlayTitle) leaveAlone = true
             val ok = hands.perform(c)
             hands.speak(if (ok) say else VoiceDialogue.FAILED)
         }
@@ -74,7 +76,10 @@ class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
                 hands.speak(if (ready) VoiceDialogue.MODEL_READY else VoiceDialogue.MODEL_FAILED)
                 return
             }
-            when (val turn = VoiceDialogue.hear(ears.listenOnce(), hands.facts())) {
+            val heard = ears.listenOnce()
+            val titleQ = VoiceCommandParser.titleQuery(heard)
+            val first = if (titleQ != null) VoiceDialogue.titleTurn(titleQ, hands.findBooks(titleQ)) else VoiceDialogue.hear(heard, hands.facts())
+            when (val turn = first) {
                 is VoiceTurn.Say -> hands.speak(turn.text)
                 is VoiceTurn.Do -> act(turn.command, turn.text)
                 is VoiceTurn.Confirm -> {
