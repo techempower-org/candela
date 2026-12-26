@@ -1,10 +1,19 @@
 package `in`.jphe.storyvox.feature.voice
 
 import `in`.jphe.storyvox.data.briefing.BriefingPlanner
+import `in`.jphe.storyvox.data.notes.NotesRepository
+import `in`.jphe.storyvox.data.notes.TranscriptionStatus
+import `in`.jphe.storyvox.data.repository.FollowsRepository
+import `in`.jphe.storyvox.data.source.FictionSourceIdResolver
+import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
+import `in`.jphe.storyvox.feature.feed.FeedLogic
+import `in`.jphe.storyvox.data.repository.LibraryRepository
 import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
 import `in`.jphe.storyvox.feature.api.UiSleepTimerMode
+import `in`.jphe.storyvox.playback.auto.AutoPlaybackResolver
 import `in`.jphe.storyvox.playback.briefing.BriefingQueueController
 import `in`.jphe.storyvox.playback.briefing.BriefingSettingsStore
+import `in`.jphe.storyvox.playback.transcribe.AsrModelProvider
 import `in`.jphe.storyvox.playback.transcribe.MicCaptureProcessor
 import java.time.ZoneId
 import javax.inject.Inject
@@ -14,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The phone's ears: the existing on-device streaming recogniser ([MicCaptureProcessor], sherpa-onnx), used for one
@@ -23,7 +33,24 @@ import kotlinx.coroutines.launch
  * the ASR model and a device: the install card for 1.17.2).
  */
 @Singleton
-class MicWordsEars @Inject constructor(private val mic: MicCaptureProcessor) : VoiceEars {
+class MicWordsEars @Inject constructor(
+    private val mic: MicCaptureProcessor,
+    private val model: AsrModelProvider,
+) : VoiceEars {
+    /** The recogniser stays silent without its model (MicCaptureProcessor.start), so no model means no ears. */
+    override fun canHear(): Boolean = model.isReady()
+
+    /** A model fetched before the checksum marker existed: its files checked where they are, no network. */
+    override suspend fun checkInPlace(): Boolean = model.verifyInPlace()
+
+    /** The same download the reader's voice-paced switch runs; it ends in Done or Failed. */
+    override suspend fun getReady(): Boolean {
+        // bounded: a slow or stalled server ends the pass with "did not download" instead of holding it (and the
+        // paused narration) open; finished files survive for the next double press
+        withTimeoutOrNull(PREPARE_MS) { model.download().collect { } }
+        return model.isReady()
+    }
+
     override suspend fun listenOnce(): String? {
         val words = mutableListOf<String>()
         var lastWordAt = 0L
@@ -53,6 +80,7 @@ class MicWordsEars @Inject constructor(private val mic: MicCaptureProcessor) : V
         const val FIRST_WORD_MS = 6_000L
         const val GAP_MS = 2_000L
         const val MAX_MS = 15_000L
+        const val PREPARE_MS = 300_000L   // 45 MB in five minutes is about 150 kB/s
     }
 }
 
@@ -62,7 +90,16 @@ class PlayerVoiceHands @Inject constructor(
     private val playback: PlaybackControllerUi,
     private val briefingQueue: BriefingQueueController,
     private val briefingStore: BriefingSettingsStore,
+    private val follows: FollowsRepository,
+    private val registry: SourcePluginRegistry,
+    private val resolver: AutoPlaybackResolver,
+    private val libraryRepo: LibraryRepository,
+    private val notes: NotesRepository,
 ) : VoiceHands {
+    // one pass at a time: the sleep timer as the pass found it, and whether the pass itself set or cancelled one
+    @Volatile private var timerAtPauseMs: Long? = null
+    @Volatile private var timerChangedByVoice = false
+
     override suspend fun facts(): VoicePlayerFacts {
         val s = playback.state.first() ?: return VoicePlayerFacts()
         return VoicePlayerFacts(
@@ -71,6 +108,21 @@ class PlayerVoiceHands @Inject constructor(
             isPlaying = s.isPlaying,
             speed = s.speed,
         )
+    }
+
+    /** The library and the follows, as one list by id (slice 3: library only, no network). */
+    override suspend fun findBooks(query: String): List<VoiceBook> {
+        val library = runCatching { libraryRepo.snapshot() }.getOrDefault(emptyList()).map { VoiceBook(it.id, it.title) }
+        val followed = runCatching { follows.snapshot() }.getOrDefault(emptyList()).map { VoiceBook(it.id, it.title) }
+        return (library + followed).distinctBy { it.id }
+    }
+
+    /** The newest note (the list is ordered by updatedAt, newest first); its words are the body, else the transcript. */
+    override suspend fun lastNote(): VoiceNote? {
+        val n = runCatching { notes.observeAll().first().firstOrNull() }.getOrNull() ?: return null
+        val text = n.body?.takeIf { it.isNotBlank() } ?: n.transcript
+        val pending = n.transcriptionStatus == TranscriptionStatus.PENDING || n.transcriptionStatus == TranscriptionStatus.RUNNING
+        return VoiceNote(title = n.title, text = text, transcribing = pending)
     }
 
     override suspend fun perform(command: VoiceCommand): Boolean {
@@ -87,9 +139,9 @@ class PlayerVoiceHands @Inject constructor(
             is VoiceCommand.SpeedStep -> playback.state.first()?.let { s ->
                 playback.setSpeed((s.speed + if (command.faster) STEP else -STEP).coerceIn(0.5f, 3f))
             }
-            is VoiceCommand.SleepIn -> playback.startSleepTimer(UiSleepTimerMode.Duration(command.minutes))
-            VoiceCommand.SleepEndOfChapter -> playback.startSleepTimer(UiSleepTimerMode.EndOfChapter)
-            VoiceCommand.CancelSleep -> playback.cancelSleepTimer()
+            is VoiceCommand.SleepIn -> { timerChangedByVoice = true; playback.startSleepTimer(UiSleepTimerMode.Duration(command.minutes)) }
+            VoiceCommand.SleepEndOfChapter -> { timerChangedByVoice = true; playback.startSleepTimer(UiSleepTimerMode.EndOfChapter) }
+            VoiceCommand.CancelSleep -> { timerChangedByVoice = true; playback.cancelSleepTimer() }
             VoiceCommand.PlayBriefing -> {
                 val current = briefingStore.current()
                 val day = BriefingPlanner.epochDay(System.currentTimeMillis(), ZoneId.systemDefault())
@@ -97,7 +149,23 @@ class PlayerVoiceHands @Inject constructor(
                 ok = if (prebuilt != null) briefingQueue.startWith(prebuilt, advanceOnChapterDone = true) else briefingQueue.start(current.config)
             }
             VoiceCommand.StopBriefing -> { briefingQueue.stop(); playback.pause() }   // stop() clears the queue only, not the player
-            VoiceCommand.NowPlaying, VoiceCommand.Help -> Unit   // answered, never performed
+            VoiceCommand.PlayFeed -> {
+                // the same list and queue as FeedViewModel.playFrom(0)
+                val labels = registry.all.associate { it.id to it.displayName }
+                val rows = runCatching {
+                    FeedLogic.rows(
+                        unread = follows.unreadChapters(FeedLogic.FEED_LIMIT),
+                        sourceIdOf = FictionSourceIdResolver::resolveByShape,
+                        labelOf = labels::get,
+                    )
+                }.getOrDefault(emptyList())
+                ok = briefingQueue.startWith(items = FeedLogic.queue(rows), startIndex = 0, advanceOnChapterDone = true)
+            }
+            is VoiceCommand.PlayTitle -> {
+                val t = resolver.targetForBook(command.fictionId)
+                if (t != null) playback.startListening(t.fictionId, t.chapterId, t.charOffset, autoPlay = true) else ok = false
+            }
+            VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> Unit   // answered, never performed
         }
         return ok
     }
@@ -110,12 +178,19 @@ class PlayerVoiceHands @Inject constructor(
     }
 
     override suspend fun pauseNarration(): Boolean {
-        val playing = playback.state.first()?.isPlaying == true
+        val s = playback.state.first()
+        timerAtPauseMs = s?.sleepTimerRemainingMs
+        timerChangedByVoice = false
+        val playing = s?.isPlaying == true
         if (playing) playback.pause()
         return playing
     }
 
-    override suspend fun resumeNarration() = playback.play()
+    /** Not after a sleep timer ended the book during the pass (a model download can outlast it): candela#1929 review. */
+    override suspend fun resumeNarration() {
+        val now = playback.state.first()?.sleepTimerRemainingMs
+        if (mayResumeNarration(timerAtPauseMs, now, timerChangedByVoice)) playback.play()
+    }
 
     private companion object { const val STEP = 0.25f }
 }

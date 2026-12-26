@@ -179,5 +179,7 @@ dependencies {
     // DataStore) for VoiceManagerTest, which exercises the #28 partial-file
     // cleanup policy without needing an emulator.
     testImplementation(libs.robolectric)
+    // candela#1929 review round 2: a trickling server, to prove a deadline ends a blocked model download.
+    testImplementation(libs.okhttp.mockwebserver)
     androidTestImplementation(libs.androidx.junit)
 }
