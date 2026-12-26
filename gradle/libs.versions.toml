@@ -8,7 +8,7 @@ ksp = "2.3.12"
 # Cloud service-account JSON with Play Console "Release manager"
 # permission (see docs/play-store/RUNBOOK.md). Plugin is wired but no-ops
 # unless `storyvox.playPublisher.credentialsFile` is set in local.properties.
-play-publisher = "4.1.1"
+play-publisher = "4.1.2"
 
 # AndroidX core
 core-ktx = "1.19.1"
@@ -44,7 +44,7 @@ media3 = "1.11.1"
 
 # Networking + parsing
 okhttp = "4.12.1"
-jsoup = "1.23.2"
+jsoup = "1.24.1"
 commonmark = "0.32.0"
 # Readability4J — Mozilla Readability port (#472 :source-readability).
 # Catch-all article extractor for the magic-link paste flow. ~50 KB,
