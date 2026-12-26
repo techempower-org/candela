@@ -429,6 +429,51 @@ class ChatViewModelTest {
         assertEquals(vm.uiState.value.turns.last().text, vm.uiState.value.readingText) // the bubble match is on the stored text
     }
 
+    // ── CodeRabbit round 2 on #1935 ──
+
+    @Test
+    fun `an engine Idle for the replaced reply does not let a waiting automatic read speak after the toggle is off`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val session = FakeSessionRepo(tokens = listOf("First reply."))
+        val (vm, _, _) = makeViewModel(session = session, playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()                               // reply A is read
+        playback.recap.value = UiRecapPlaybackState.Speaking
+        advanceUntilIdle()
+
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        playback.speakGate = gate                        // B's voice is still loading
+        session.tokens = listOf("Second reply.")
+        vm.send("two")
+        advanceUntilIdle()                               // B asked to speak and waits
+        playback.recap.value = UiRecapPlaybackState.Idle // stopping A reports Idle, which clears the reading text
+        advanceUntilIdle()
+
+        vm.setAutoReadAloud(false)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(playback.log.toString(), playback.log.none { it.startsWith("done:") })
+    }
+
+    @Test
+    fun `switching auto read-back off does not stop a read the user started by hand`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.readAloud("A bubble the user tapped.")
+        advanceUntilIdle()
+
+        vm.setAutoReadAloud(false)
+        advanceUntilIdle()
+
+        assertEquals(0, playback.stopped)
+        assertEquals("A bubble the user tapped.", vm.uiState.value.readingText)
+    }
+
     @Test
     fun `dismissError clears the banner`() = runTest(dispatcher) {
         val session = FakeSessionRepo(throwOnChat = LlmError.Transport(ProviderId.Claude, IllegalStateException("eof")))
@@ -945,7 +990,9 @@ private fun uiFictionOf(id: String, title: String) = UiFiction(
 private class FakePlayback(initial: UiPlaybackState) : PlaybackControllerUi {
     override val state: StateFlow<UiPlaybackState> = MutableStateFlow(initial).asStateFlow()
     override val chapterText: Flow<String> = flowOf("")
-    override val recapPlayback: Flow<UiRecapPlaybackState> = flowOf(UiRecapPlaybackState.Idle)
+    /** The engine's recap state; a test drives it to Speaking and back to Idle like the real engine does. */
+    val recap = MutableStateFlow(UiRecapPlaybackState.Idle)
+    override val recapPlayback: Flow<UiRecapPlaybackState> = recap
     override fun play() = Unit
     val log: MutableList<String> = mutableListOf()
     override fun pause() { log += "pause" }
