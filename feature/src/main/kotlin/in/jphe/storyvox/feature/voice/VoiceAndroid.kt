@@ -1,6 +1,10 @@
 package `in`.jphe.storyvox.feature.voice
 
 import `in`.jphe.storyvox.data.briefing.BriefingPlanner
+import `in`.jphe.storyvox.data.repository.FollowsRepository
+import `in`.jphe.storyvox.data.source.FictionSourceIdResolver
+import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
+import `in`.jphe.storyvox.feature.feed.FeedLogic
 import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
 import `in`.jphe.storyvox.feature.api.UiSleepTimerMode
 import `in`.jphe.storyvox.playback.briefing.BriefingQueueController
@@ -82,6 +86,8 @@ class PlayerVoiceHands @Inject constructor(
     private val playback: PlaybackControllerUi,
     private val briefingQueue: BriefingQueueController,
     private val briefingStore: BriefingSettingsStore,
+    private val follows: FollowsRepository,
+    private val registry: SourcePluginRegistry,
 ) : VoiceHands {
     // one pass at a time: the sleep timer as the pass found it, and whether the pass itself set or cancelled one
     @Volatile private var timerAtPauseMs: Long? = null
@@ -121,6 +127,18 @@ class PlayerVoiceHands @Inject constructor(
                 ok = if (prebuilt != null) briefingQueue.startWith(prebuilt, advanceOnChapterDone = true) else briefingQueue.start(current.config)
             }
             VoiceCommand.StopBriefing -> { briefingQueue.stop(); playback.pause() }   // stop() clears the queue only, not the player
+            VoiceCommand.PlayFeed -> {
+                // the same list and queue as FeedViewModel.playFrom(0)
+                val labels = registry.all.associate { it.id to it.displayName }
+                val rows = runCatching {
+                    FeedLogic.rows(
+                        unread = follows.unreadChapters(FeedLogic.FEED_LIMIT),
+                        sourceIdOf = FictionSourceIdResolver::resolveByShape,
+                        labelOf = labels::get,
+                    )
+                }.getOrDefault(emptyList())
+                ok = briefingQueue.startWith(items = FeedLogic.queue(rows), startIndex = 0, advanceOnChapterDone = true)
+            }
             VoiceCommand.NowPlaying, VoiceCommand.Help -> Unit   // answered, never performed
         }
         return ok
