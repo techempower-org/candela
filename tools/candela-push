@@ -420,9 +420,18 @@ def cmd_push(args: argparse.Namespace) -> int:
     raise PushError("another push kept overwriting the inbox; try again")
 
 
+def item_json(item: Dict[str, Any]) -> Dict[str, Any]:
+    """The stable machine view of one inbox item: id, kind, title, url, from, at (epoch ms)."""
+    return {"id": str(item.get("id", "")), "kind": item.get("kind"), "title": item.get("title"),
+            "url": item.get("url"), "from": item.get("from"), "at": int(item.get("createdAt") or 0)}
+
+
 def cmd_list(args: argparse.Namespace) -> int:
     app_id, token, user_id = signed_in(load_config())
     items = fetch_payload(app_id, token, inbox_row_id(user_id))["items"]
+    if getattr(args, "json", False):
+        print(json.dumps([item_json(i) for i in sorted(items, key=lambda x: int(x.get("createdAt") or 0))]))
+        return 0
     if not items:
         print("Inbox is empty.")
         return 0
@@ -445,13 +454,34 @@ def _rewrite(keep) -> int:
     return before - len(payload["items"])
 
 
+def _preview(keep, verb: str, as_json: bool) -> int:
+    """What _rewrite(keep) would remove, read without writing anything."""
+    app_id, token, user_id = signed_in(load_config())
+    items = fetch_payload(app_id, token, inbox_row_id(user_id))["items"]
+    gone = [i for i in items if not keep(i)]
+    if as_json:
+        print(json.dumps({"would_remove": len(gone), "items": [item_json(i) for i in gone]}))
+    else:
+        now = now_ms()
+        for i in gone:
+            print(describe(i, now))
+        print(f"Would {verb} {len(gone)} item(s). Nothing was changed (--dry-run).")
+    return len(gone)
+
+
 def cmd_remove(args: argparse.Namespace) -> int:
-    n = _rewrite(lambda i: not str(i.get("id", "")).startswith(args.id))
+    keep = lambda i: not str(i.get("id", "")).startswith(args.id)
+    if args.dry_run:
+        return 0 if _preview(keep, "remove", args.json) else 1
+    n = _rewrite(keep)
     print(f"Removed {n} item(s).")
     return 0 if n else 1
 
 
 def cmd_clear(args: argparse.Namespace) -> int:
+    if args.dry_run:
+        _preview(lambda i: False, "clear", args.json)
+        return 0
     n = _rewrite(lambda i: False)
     print(f"Cleared {n} item(s).")
     return 0
@@ -473,10 +503,17 @@ def build_parser() -> argparse.ArgumentParser:
     lg.set_defaults(fn=cmd_login)
 
     sub.add_parser("logout", help="sign out and forget credentials").set_defaults(fn=cmd_logout)
-    sub.add_parser("list", help="show items waiting in the inbox").set_defaults(fn=cmd_list)
-    sub.add_parser("clear", help="remove every item from the inbox").set_defaults(fn=cmd_clear)
+    ls = sub.add_parser("list", help="show items waiting in the inbox")
+    ls.add_argument("--json", action="store_true", help="print [{id, kind, title, url, from, at}] instead of text")
+    ls.set_defaults(fn=cmd_list)
+    cl = sub.add_parser("clear", help="remove every item from the inbox")
+    cl.add_argument("--dry-run", action="store_true", help="show what would be removed; change nothing")
+    cl.add_argument("--json", action="store_true", help="with --dry-run: print {would_remove, items}")
+    cl.set_defaults(fn=cmd_clear)
     rm = sub.add_parser("remove", help="remove one item by id (prefix ok)")
     rm.add_argument("id")
+    rm.add_argument("--dry-run", action="store_true", help="show what would be removed; change nothing")
+    rm.add_argument("--json", action="store_true", help="with --dry-run: print {would_remove, items}")
     rm.set_defaults(fn=cmd_remove)
 
     ps = sub.add_parser("push", help="push a URL or text (the default command)")
