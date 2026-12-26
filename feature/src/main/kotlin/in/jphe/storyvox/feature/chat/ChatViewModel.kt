@@ -436,7 +436,22 @@ class ChatViewModel @Inject constructor(
 
     private fun autoReadReply(reply: String) {
         if (_error.value != null) return   // a failed stream is caught upstream of onCompletion, so check the banner too
-        ChatReadBack.textToSpeak(_autoReadAloud.value, reply)?.let(::readAloud)
+        val text = ChatReadBack.textToSpeak(_autoReadAloud.value, reply) ?: return
+        // speakText's contract: the caller pauses fiction playback first, or the reply talks over the chapter
+        playback.pause()
+        readAloud(text)
+    }
+
+    /** What both stream paths do when their stream ends: clear the bubble, record, and (cleanly, still current) read back. */
+    private suspend fun finishReply(cause: Throwable?, generation: Int, buf: StringBuilder) {
+        // Issue #1057 — only the active stream owns _streaming.
+        if (streamStillOwnsState(generation, streamGeneration)) {
+            _streaming.value = null
+        }
+        if (cause == null) {
+            extractAndRecord(buf.toString())
+            if (streamStillOwnsState(generation, streamGeneration)) autoReadReply(buf.toString())
+        }
     }
 
     /** Issue #214 — read [text] aloud through the TTS engine. Reuses
@@ -625,18 +640,7 @@ class ChatViewModel @Inject constructor(
     ) {
         sessionRepo.chat(sessionId, trimmed, userParts = userParts)
             .catch { e -> _error.value = mapError(e) }
-            .onCompletion { cause ->
-                // Issue #1057 — only the active stream owns _streaming.
-                // A cancelled job's late unwind must not blank the
-                // bubble of the send that replaced it.
-                if (streamStillOwnsState(generation, streamGeneration)) {
-                    _streaming.value = null
-                }
-                if (cause == null) {
-                    extractAndRecord(buf.toString())
-                    if (streamStillOwnsState(generation, streamGeneration)) autoReadReply(buf.toString())
-                }
-            }
+            .onCompletion { cause -> finishReply(cause, generation, buf) }
             .collect { delta ->
                 buf.append(delta)
                 _streaming.value = buf.toString()
@@ -678,17 +682,7 @@ class ChatViewModel @Inject constructor(
             userParts = userParts,
         )
             .catch { e -> _error.value = mapError(e) }
-            .onCompletion { cause ->
-                // Issue #1057 — see streamPlainText: a stale cancelled
-                // generation must not clobber the active stream's text.
-                if (streamStillOwnsState(generation, streamGeneration)) {
-                    _streaming.value = null
-                }
-                if (cause == null) {
-                    extractAndRecord(buf.toString())
-                    if (streamStillOwnsState(generation, streamGeneration)) autoReadReply(buf.toString())
-                }
-            }
+            .onCompletion { cause -> finishReply(cause, generation, buf) }
             .collect { event ->
                 when (event) {
                     is ChatStreamEvent.TextDelta -> {
