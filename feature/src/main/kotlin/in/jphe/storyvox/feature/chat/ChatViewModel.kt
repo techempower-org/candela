@@ -434,12 +434,17 @@ class ChatViewModel @Inject constructor(
         if (!on && _readingText.value != null) stopReadAloud()
     }
 
-    private fun autoReadReply(reply: String) {
-        if (_error.value != null) return   // a failed stream is caught upstream of onCompletion, so check the banner too
+    /** The newest stream that failed. A failure is caught upstream of onCompletion (which then sees no cause), and the
+     *  error banner can be dismissed at any time, so the stream's own outcome is kept here, apart from the banner. */
+    private var failedGeneration = -1
+
+    private fun autoReadReply(reply: String, generation: Int) {
+        if (failedGeneration == generation) return
         val text = ChatReadBack.textToSpeak(_autoReadAloud.value, reply) ?: return
         // speakText's contract: the caller pauses fiction playback first, or the reply talks over the chapter
         playback.pause()
-        readAloud(text)
+        // the stored turn text (untrimmed) is the identity the bubble matches on; only the spoken words are trimmed
+        startReading(identity = reply, speech = text)
     }
 
     /** What both stream paths do when their stream ends: clear the bubble, record, and (cleanly, still current) read back. */
@@ -450,7 +455,7 @@ class ChatViewModel @Inject constructor(
         }
         if (cause == null) {
             extractAndRecord(buf.toString())
-            if (streamStillOwnsState(generation, streamGeneration)) autoReadReply(buf.toString())
+            if (streamStillOwnsState(generation, streamGeneration)) autoReadReply(buf.toString(), generation)
         }
     }
 
@@ -458,14 +463,22 @@ class ChatViewModel @Inject constructor(
      *  the same one-shot path as the chapter-recap modal (#189). The
      *  caller is responsible for trimming the text; we surface it
      *  exactly as the model emitted it. */
-    fun readAloud(text: String) {
-        if (text.isBlank()) return
-        _readingText.value = text
-        viewModelScope.launch { playback.speakText(text) }
+    fun readAloud(text: String) = startReading(identity = text, speech = text)
+
+    /** The speak job, kept so a stop also cancels a speak still waiting for its voice to load. */
+    private var readJob: Job? = null
+
+    private fun startReading(identity: String, speech: String) {
+        if (speech.isBlank()) return
+        _readingText.value = identity
+        readJob?.cancel()
+        readJob = viewModelScope.launch { playback.speakText(speech) }
     }
 
     /** Issue #214 — cancel the in-flight read-aloud. Idempotent. */
     fun stopReadAloud() {
+        readJob?.cancel()
+        readJob = null
         _readingText.value = null
         playback.stopSpeaking()
     }
@@ -639,7 +652,7 @@ class ChatViewModel @Inject constructor(
         generation: Int = streamGeneration,
     ) {
         sessionRepo.chat(sessionId, trimmed, userParts = userParts)
-            .catch { e -> _error.value = mapError(e) }
+            .catch { e -> failedGeneration = generation; _error.value = mapError(e) }
             .onCompletion { cause -> finishReply(cause, generation, buf) }
             .collect { delta ->
                 buf.append(delta)
@@ -681,7 +694,7 @@ class ChatViewModel @Inject constructor(
             tools = handlers.registry(),
             userParts = userParts,
         )
-            .catch { e -> _error.value = mapError(e) }
+            .catch { e -> failedGeneration = generation; _error.value = mapError(e) }
             .onCompletion { cause -> finishReply(cause, generation, buf) }
             .collect { event ->
                 when (event) {
