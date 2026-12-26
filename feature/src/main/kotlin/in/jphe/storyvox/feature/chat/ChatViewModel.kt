@@ -425,6 +425,20 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    private val _autoReadAloud = MutableStateFlow(false)
+    val autoReadAloud: StateFlow<Boolean> = _autoReadAloud.asStateFlow()
+
+    /** Voice-first slice 6: speak each reply that finishes cleanly. Turning it off also stops a reply being read. */
+    fun setAutoReadAloud(on: Boolean) {
+        _autoReadAloud.value = on
+        if (!on && _readingText.value != null) stopReadAloud()
+    }
+
+    private fun autoReadReply(reply: String) {
+        if (_error.value != null) return   // a failed stream is caught upstream of onCompletion, so check the banner too
+        ChatReadBack.textToSpeak(_autoReadAloud.value, reply)?.let(::readAloud)
+    }
+
     /** Issue #214 — read [text] aloud through the TTS engine. Reuses
      *  the same one-shot path as the chapter-recap modal (#189). The
      *  caller is responsible for trimming the text; we surface it
@@ -620,6 +634,7 @@ class ChatViewModel @Inject constructor(
                 }
                 if (cause == null) {
                     extractAndRecord(buf.toString())
+                    if (streamStillOwnsState(generation, streamGeneration)) autoReadReply(buf.toString())
                 }
             }
             .collect { delta ->
@@ -671,6 +686,7 @@ class ChatViewModel @Inject constructor(
                 }
                 if (cause == null) {
                     extractAndRecord(buf.toString())
+                    if (streamStillOwnsState(generation, streamGeneration)) autoReadReply(buf.toString())
                 }
             }
             .collect { event ->
