@@ -642,3 +642,8 @@ section.open > h2 {
   * { transition: none !important; animation: none !important; }
   html { scroll-behavior: auto; }
 }
+
+/* Deep links (e.g. /feature-map/voice-hands-free/#start-talking-with-a-double-press) must not land under the sticky header. */
+.site-main h1, .site-main h2, .site-main h3 { scroll-margin-top: 6rem; }
+/* Narrow screens: the header stacks and its nav wraps (about 110px at 390px wide, up to about 150px at 320px). */
+@media (max-width: 700px) { .site-main h1, .site-main h2, .site-main h3 { scroll-margin-top: 11rem; } }
