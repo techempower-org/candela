@@ -12,7 +12,7 @@ run_copy() {   # $1 = dir holding the copy; prints the suite's rc
   bash "$1/scripts/test-pre-push-hook.sh" > "$1/out" 2>&1; echo $?
 }
 fresh() {
-  rm -rf -- "$T/c"; mkdir -p "$T/c/tests" "$T/c/.githooks"
+  rm -rf -- "$T/c"; mkdir -p "$T/c/scripts" "$T/c/.githooks"
   cp "$R/scripts/test-pre-push-hook.sh" "$T/c/scripts/" && cp "$R/.githooks/pre-push" "$T/c/.githooks/"
 }
 
