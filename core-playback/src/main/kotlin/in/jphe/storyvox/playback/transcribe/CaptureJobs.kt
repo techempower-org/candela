@@ -20,8 +20,11 @@ internal class CaptureJobs(private val scope: CoroutineScope, private val body: 
     /** False when one is already running. */
     fun start(): Boolean {
         if (isRunning) return false
-        // STUB (red proof): does not wait for the body being stopped
-        job = scope.launch { body() }
+        val previous = stopping
+        job = scope.launch {
+            previous?.join() // a stop's flush may still hold the microphone
+            body()
+        }
         return true
     }
 

@@ -80,11 +80,13 @@ class MicCaptureProcessor @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    @Volatile
-    private var job: Job? = null
+    /** One capture at a time; a restart right after a stop waits for the old capture's flush to end. */
+    private var capture: CaptureJobs? = null
+    private var captureModel: AsrModel? = null
 
     override fun start() {
-        if (job?.isActive == true) return
+        val c = capture
+        if (c?.isRunning == true) return
         if (!hasRecordPermission()) {
             Log.i(TAG, "voice-paced: RECORD_AUDIO not granted — staying silent")
             return
@@ -94,25 +96,17 @@ class MicCaptureProcessor @Inject constructor(
             Log.i(TAG, "voice-paced: ASR model not downloaded — staying silent")
             return
         }
-        job = scope.launch { runCapture(model) }
+        captureModel = model
+        (c ?: CaptureJobs(scope) { runCapture(captureModel ?: return@CaptureJobs) }.also { capture = it }).start()
     }
 
-    /** The capture job a stop has cancelled and that may still be flushing its tail ([stopAndFlush] waits for it). */
-    @Volatile
-    private var stopping: Job? = null
-
     override fun stop() {
-        val j = job
-        job = null
-        stopping = j
-        j?.cancel()
+        capture?.stop()
     }
 
     /** [stop], then wait (bounded) for the capture loop to flush its held-back tail and end (#1920 item 2). */
     override suspend fun stopAndFlush() {
-        val j = job ?: stopping
-        stop()
-        withTimeoutOrNull(CaptureSession.FLUSH_MS * 2) { j?.join() }
+        capture?.stopAndFlush(CaptureSession.FLUSH_MS * 2)
     }
 
     /** Release the capture scope entirely; the instance can't be reused after. */
