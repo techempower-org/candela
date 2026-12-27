@@ -1,0 +1,87 @@
+package `in`.jphe.storyvox.playback.transcribe
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** #1920 item 2: the last word of a command must not be dropped when capture stops. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class CaptureSessionTest {
+    /** Holds back the last word of "sleep in twenty" until it is flushed, like a recogniser's endpoint/VAD hold. */
+    private class FakeStream : AsrStream {
+        var text = ""
+        var endpoint = false
+        var resets = 0
+        override fun accept(pcm: FloatArray, sampleRate: Int) = Unit
+        override fun decodeReady() = Unit
+        override fun text() = text
+        override fun confidence() = 1f
+        override fun isEndpoint() = endpoint
+        override fun reset() { resets++; text = "" }
+    }
+
+    private val loud = ShortArray(1_600) { 20_000 }
+    private val quiet = ShortArray(1_600)
+    private val emitted = mutableListOf<String>()
+    private var clock = 0L
+
+    private fun session(stream: FakeStream) = CaptureSession(
+        stream = stream,
+        gate = SilenceGate(rmsThreshold = 0.1f, silenceToCloseMs = 1_000L),
+        now = { clock },
+        emit = { words, _ -> emitted += words },
+    )
+
+    @Test fun `a cancel while an utterance is in flight emits its held-back last word exactly once`() = runTest {
+        val stream = FakeStream()
+        val s = session(stream)
+        val job = launch {
+            var first = true
+            s.run { buf ->
+                if (first) { first = false; stream.text = "sleep in twenty"; loud.copyInto(buf); loud.size } else awaitCancellation()
+            }
+        }
+        advanceUntilIdle()
+        assertEquals(listOf("sleep", "in"), emitted)      // the last word is still held back
+
+        job.cancel()
+        advanceUntilIdle()
+
+        assertEquals(listOf("sleep", "in", "twenty"), emitted)
+    }
+
+    @Test fun `finish called twice emits the tail once`() = runTest {
+        val stream = FakeStream()
+        val s = session(stream)
+        stream.text = "sleep in twenty"
+        s.onFrame(loud, loud.size)
+        s.finish(); s.finish()
+        assertEquals(listOf("sleep", "in", "twenty"), emitted)
+    }
+
+    @Test fun `a pause flushes the tail once and a later stop does not flush it again`() = runTest {
+        val stream = FakeStream()
+        val s = session(stream)
+        stream.text = "sleep in twenty"
+        s.onFrame(loud, loud.size)
+        clock += 100
+        s.onFrame(quiet, quiet.size)                     // the quiet timer starts
+        clock += 1_500
+        s.onFrame(quiet, quiet.size)                     // long pause: the gate closes and the tail is flushed
+        assertEquals(listOf("sleep", "in", "twenty"), emitted)
+
+        s.finish()                                       // stop after the pause: nothing in flight
+
+        assertEquals(listOf("sleep", "in", "twenty"), emitted)
+    }
+
+    @Test fun `stopping with nothing said emits nothing`() = runTest {
+        val s = session(FakeStream())
+        s.finish()
+        assertEquals(emptyList<String>(), emitted)
+    }
+}
