@@ -194,7 +194,7 @@ internal suspend fun listenOnceFrom(
     val flushing = java.util.concurrent.atomic.AtomicBoolean(false)
     val collector = scope.launch {
         mic.words.collect {
-            if (it.end) { if (flushing.get()) ended.complete(Unit) } else { synchronized(words) { words += it.text }; lastWordAt = now() }
+            if (it.end) { ended.complete(Unit) /* MUTANT A */ } else { synchronized(words) { words += it.text }; lastWordAt = now() }
         }
     }
     val started = now()
@@ -217,7 +217,7 @@ internal suspend fun listenOnceFrom(
             // source that never does. With no permission or no model the capture never runs and sends none, so that
             // pass pays the whole bound: 500 ms on top of the 6 s of silence it has already waited (FIRST_WORD_MS), and
             // it hears nothing either way
-            withTimeoutOrNull(MicWordsEars.DRAIN_MS) { ended.await() }
+            withTimeoutOrNull(MicWordsEars.DRAIN_MS / 2) { ended.await() } /* MUTANT C */
             collector.cancel()
         }
     }
