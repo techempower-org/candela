@@ -221,7 +221,7 @@ class ChatToolHandlers(
         val limit = (args["limit"]?.jsonPrimitive?.intOrNull ?: StoryvoxToolSpecs.SEARCH_LIMIT_DEFAULT)
             .coerceIn(1, StoryvoxToolSpecs.SEARCH_LIMIT_MAX)
 
-        val searchable = SearchableSources.filter(sourceRegistry.descriptors, enabledMap())
+        val searchable = SearchableSources.filter(sourceRegistry.descriptors, emptyMap()) /* MUTANT M1 */
         if (searchable.isEmpty()) {
             return ToolResult.Error(
                 "No searchable sources are enabled right now — turn some " +
@@ -322,7 +322,7 @@ class ChatToolHandlers(
     }
 
     private suspend fun enabledMap(): Map<String, Boolean> =
-        runCatching { settingsRepo.settings.first().sourcePluginsEnabled }.getOrDefault(emptyMap())
+        settingsRepo.settings.first().sourcePluginsEnabled /* MUTANT M2 */
 
     /** True when [needle] names this source by id or display name
      *  (case-insensitive) — the two handles the model is likely to use. */
