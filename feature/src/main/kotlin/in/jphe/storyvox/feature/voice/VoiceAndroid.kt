@@ -191,10 +191,10 @@ internal suspend fun listenOnceFrom(
     // an END counts only once THIS pass has asked its capture to stop: one from an earlier capture still flushing (the
     // reader's plain stop() just before) can reach this collector while the pass is listening, and must not end the
     // drain with this pass's tail still to come (#1942 r2)
-    @Volatile var flushing = false
+    val flushing = java.util.concurrent.atomic.AtomicBoolean(false)
     val collector = scope.launch {
         mic.words.collect {
-            if (it.end) { if (flushing) ended.complete(Unit) } else { synchronized(words) { words += it.text }; lastWordAt = now() }
+            if (it.end) { if (flushing.get()) ended.complete(Unit) } else { synchronized(words) { words += it.text }; lastWordAt = now() }
         }
     }
     val started = now()
@@ -211,7 +211,7 @@ internal suspend fun listenOnceFrom(
     } finally {
         // stop capture and wait (bounded) for its held-back last word, let the collector take it, then stop collecting
         withContext(NonCancellable) {
-            flushing = true
+            flushing.set(true)
             mic.stopAndFlush()
             // the source says when it has emitted its last word (RecognizedWord.END); the wait is only a bound for a
             // source that never does. With no permission or no model the capture never runs and sends none, so that
