@@ -9,6 +9,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -19,12 +20,16 @@ import kotlin.coroutines.coroutineContext
 @OptIn(ExperimentalCoroutinesApi::class)
 class CaptureJobsTest {
     private val log = mutableListOf<String>()
+    private var clock: () -> Long = { 0L }
+    /** Virtual time at which each capture body began (by its number). */
+    private val startedAt = mutableMapOf<Int, Long>()
 
     private fun jobs(scope: CoroutineScope): CaptureJobs {
         var n = 0
         return CaptureJobs(scope) {
             val me = ++n
             log += "start$me"
+            startedAt[me] = clock()
             try { awaitCancellation() } finally {
                 withContext(NonCancellable) { delay(100); log += "end$me" } // the flush takes a moment
             }
@@ -33,11 +38,15 @@ class CaptureJobsTest {
 
     @Test fun `a quick restart waits for the old capture to end before the new one begins`() = runTest {
         val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        clock = { currentTime }
         val c = jobs(scope)
         c.start(); advanceUntilIdle()
+        val stoppedAt = currentTime
         c.stop(); c.start()
         advanceUntilIdle()
         assertEquals(listOf("start1", "end1", "start2"), log)
+        // the new capture began when the old flush ended (100 ms), not when the start's wait bound ran out: the lock is released
+        assertEquals(stoppedAt + 100, startedAt[2])
         scope.cancel()
     }
 

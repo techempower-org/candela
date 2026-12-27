@@ -18,7 +18,13 @@ internal class CaptureJobs(private val scope: CoroutineScope, private val body: 
     @Volatile private var stopping: Job? = null
 
     internal companion object {
-        /** The most a start waits for a stopped capture's flush before it goes ahead anyway (a flush that never ends must not block the mic for good). */
+        /**
+         * The most a start waits for a stopped capture's flush. "Goes ahead anyway" means this: after the bound its body
+         * runs WITHOUT the lock, so it can overlap a flush that is still running (a wedged one). A later start queues on
+         * the lock the stuck body still holds, so the second and third captures can overlap each other for up to a
+         * normal flush. Real microphone overlap needs more than that: the capture releases the mic first thing in its
+         * finally, so only a wedged read or release keeps it.
+         */
         const val MAX_START_WAIT_MS = 1_500L
     }
 
