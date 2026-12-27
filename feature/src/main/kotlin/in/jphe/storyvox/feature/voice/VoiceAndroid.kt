@@ -25,7 +25,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withTimeoutOrNull
@@ -63,7 +62,7 @@ class MicWordsEars @Inject constructor(
         const val FIRST_WORD_MS = 6_000L
         const val GAP_MS = 2_000L
         const val MAX_MS = 15_000L
-        const val DRAIN_MS = 50L          // lets the collector take what the flush emitted
+        const val DRAIN_MS = 500L         // the most the pass waits for the end marker after the flush
         const val PREPARE_MS = 300_000L   // 45 MB in five minutes is about 150 kB/s
     }
 }
@@ -188,8 +187,19 @@ internal suspend fun listenOnceFrom(
 ): String? {
     val words = mutableListOf<String>()
     var lastWordAt = 0L
+    val ended = kotlinx.coroutines.CompletableDeferred<Unit>()
+    // an END counts only once THIS pass has asked its capture to stop: one from an earlier capture still flushing (the
+    // reader's plain stop() just before) can reach this collector while the pass is listening, and must not end the
+    // drain with this pass's tail still to come (#1942 r2). Residual, by design (no capture ids): an earlier capture's
+    // END can still count if it lands AFTER the flag is set, which needs that capture to be cancelled within about a
+    // second of this pass's stop or to be wedged past CaptureJobs' 1.5 s wait. By then the earlier capture has
+    // stopped feeding the flow, so at worst it ends the wait for this pass's own tail early (that tail is at most
+    // FLUSH_MS long and is normally in the flow already); it adds no word.
+    val flushing = java.util.concurrent.atomic.AtomicBoolean(false)
     val collector = scope.launch {
-        mic.words.collect { synchronized(words) { words += it.text }; lastWordAt = now() }
+        mic.words.collect {
+            if (it.end) { if (flushing.get()) ended.complete(Unit) } else { synchronized(words) { words += it.text }; lastWordAt = now() }
+        }
     }
     val started = now()
     mic.start()
@@ -205,9 +215,13 @@ internal suspend fun listenOnceFrom(
     } finally {
         // stop capture and wait (bounded) for its held-back last word, let the collector take it, then stop collecting
         withContext(NonCancellable) {
+            flushing.set(true)
             mic.stopAndFlush()
-            yield()
-            delay(MicWordsEars.DRAIN_MS)
+            // the source says when it has emitted its last word (RecognizedWord.END); the wait is only a bound for a
+            // source that never does. With no permission or no model the capture never runs and sends none, so that
+            // pass pays the whole bound: 500 ms on top of the 6 s of silence it has already waited (FIRST_WORD_MS), and
+            // it hears nothing either way
+            withTimeoutOrNull(MicWordsEars.DRAIN_MS) { ended.await() }
             collector.cancel()
         }
     }

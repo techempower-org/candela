@@ -143,6 +143,7 @@ class MicCaptureProcessor @Inject constructor(
             stream = SherpaAsrStream(recognizer, stream),
             gate = SilenceGate(),
             now = SystemClock::elapsedRealtime,
+            onEnded = { _words.tryEmit(RecognizedWord.END) },
             emit = ::emitWords,
         )
         try {

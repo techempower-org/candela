@@ -26,6 +26,8 @@ internal class CaptureSession(
     private val stream: AsrStream,
     private val gate: SilenceGate,
     private val now: () -> Long,
+    /** Called once at the very end of [run], after the flush, so a listener knows it has seen every word. */
+    private val onEnded: suspend () -> Unit = {},
     private val emit: suspend (words: List<String>, confidence: Float) -> Unit,
 ) {
     private val extractor = AsrWordExtractor()
@@ -81,7 +83,10 @@ internal class CaptureSession(
             }
         } finally {
             // bounded: a subscriber that stalls must not keep the mic open (the caller is waiting in stopAndFlush)
-            withContext(NonCancellable) { runCatching { finishWithinBound() } }
+            withContext(NonCancellable) {
+                runCatching { finishWithinBound() }
+                runCatching { withTimeoutOrNull(FLUSH_MS) { onEnded() } }
+            }
         }
     }
 
