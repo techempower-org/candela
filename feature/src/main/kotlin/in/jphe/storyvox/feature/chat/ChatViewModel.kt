@@ -14,6 +14,7 @@ import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
 import `in`.jphe.storyvox.feature.api.SettingsRepositoryUi
 import `in`.jphe.storyvox.feature.api.UiChatGrounding
 import `in`.jphe.storyvox.feature.api.UiRecapPlaybackState
+import `in`.jphe.storyvox.feature.api.UiSpeakOutcome
 import `in`.jphe.storyvox.feature.chat.memory.CrossFictionMemoryBlock
 import `in`.jphe.storyvox.feature.chat.memory.FictionMemoryExtractor
 import `in`.jphe.storyvox.feature.chat.tools.ChatToolHandlers
@@ -420,7 +421,16 @@ class ChatViewModel @Inject constructor(
         // "Stop" icon for the played-out turn.
         viewModelScope.launch {
             playback.recapPlayback.collect { state ->
-                if (state == UiRecapPlaybackState.Idle) _readingText.value = null
+                // An Idle ends THIS read only after this read's own Speaking was seen: the mirror can still deliver the
+                // stop-Idle of the reply being replaced after the new read's speak has returned (#1937 review). Not while a
+                // speak is still waiting for its voice either (#1936); the never-started case is decided from the outcome.
+                if (state == UiRecapPlaybackState.Speaking) {
+                    sawSpeaking = true
+                } else if (state == UiRecapPlaybackState.Idle && sawSpeaking && readJob?.isActive != true) {
+                    sawSpeaking = false
+                    readingIsAutomatic = false // this read is over: it owns nothing a later switch-off may stop
+                    _readingText.value = null
+                }
             }
         }
     }
@@ -433,7 +443,9 @@ class ChatViewModel @Inject constructor(
         _autoReadAloud.value = on
         // only an automatic read: its speak may still be waiting for the voice after the engine's Idle (for the reply it
         // replaced) cleared _readingText, and a read the user started by hand is never touched
-        if (!on && readingIsAutomatic && (readJob?.isActive == true || _readingText.value != null)) stopReadAloud()
+        // speakText returns once speech has started, so a late Idle for the replaced reply can clear the text with the job
+        // already finished: the flag alone decides (at worst one redundant stop when nothing is playing) (#1936)
+        if (!on && readingIsAutomatic) stopReadAloud()
     }
 
     /** The newest stream that failed. A failure is caught upstream of onCompletion (which then sees no cause), and the
@@ -472,13 +484,26 @@ class ChatViewModel @Inject constructor(
 
     /** True while the current read was started by auto read-back, false for one the user started. */
     private var readingIsAutomatic = false
+    /** True once the engine has reported Speaking since the current read started (see the Idle collector). */
+    private var sawSpeaking = false
 
     private fun startReading(identity: String, speech: String, automatic: Boolean = false) {
         if (speech.isBlank()) return
         readingIsAutomatic = automatic
+        sawSpeaking = false
         _readingText.value = identity
         readJob?.cancel()
-        readJob = viewModelScope.launch { playback.speakText(speech) }
+        readJob = viewModelScope.launch {
+            val outcome = playback.speakTextForOutcome(speech)
+            // Decide from the start result, never from the state mirror: the controller forwards the engine's state
+            // through a separate collector, so it can still show Idle for speech that has started. If speech never
+            // started (no voice, no engine, cancelled) the Idle that would clear the identity was held back and a state
+            // flow does not repeat it, so drop the identity here or the bubble shows Stop for nothing (#1937 review)
+            if (outcome != UiSpeakOutcome.Started && _readingText.value == identity) {
+                readingIsAutomatic = false
+                _readingText.value = null
+            }
+        }
     }
 
     /** Issue #214 — cancel the in-flight read-aloud. Idempotent. */
