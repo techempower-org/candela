@@ -172,9 +172,9 @@ class PlayerVoiceHands @Inject constructor(
 
     override suspend fun speak(text: String) {
         playback.speakText(text)
-        // STOPGAP: speakText returns when speech STARTS, not when it ends (EnginePlayer.speak), so a following
-        // listen would hear the prompt. Wait a length-based estimate; the real fix is an await-completion seam (row).
-        delay(400L + text.length * 70L)
+        // speakText returns when speech STARTS (EnginePlayer.speak), so wait for the engine's Speaking then Idle before
+        // the mic opens; the old length estimate is only the ceiling now (#1920 item 1)
+        VoiceSpeech.awaitEnd(playback.recapPlayback, VoiceSpeech.ceilingMs(text))
     }
 
     override suspend fun pauseNarration(): Boolean {
