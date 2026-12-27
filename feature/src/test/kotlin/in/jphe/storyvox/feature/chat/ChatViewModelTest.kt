@@ -475,6 +475,72 @@ class ChatViewModelTest {
         assertEquals("A bubble the user tapped.", vm.uiState.value.readingText)
     }
 
+    // ── #1936: reading identity across the engine's transient Idle ──
+
+    @Test
+    fun `an Idle for the replaced reply keeps the waiting reply's reading identity so its bubble offers Stop`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val session = FakeSessionRepo(tokens = listOf("First reply."))
+        val (vm, _, _) = makeViewModel(session = session, playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle()
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()                               // reply A is read
+        playback.recap.value = UiRecapPlaybackState.Speaking
+        advanceUntilIdle()
+
+        playback.speakGate = kotlinx.coroutines.CompletableDeferred<Unit>() // B's voice is still loading
+        session.tokens = listOf("Second reply.")
+        vm.send("two")
+        advanceUntilIdle()                               // B asked to speak and waits
+        playback.recap.value = UiRecapPlaybackState.Idle // stopping A reports Idle
+        advanceUntilIdle()
+
+        assertEquals("Second reply.", vm.uiState.value.readingText)
+    }
+
+    @Test
+    fun `a natural end still clears the reading identity once the speech has started`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Only reply.")), playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle()
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()
+        playback.recap.value = UiRecapPlaybackState.Speaking
+        advanceUntilIdle()
+
+        playback.recap.value = UiRecapPlaybackState.Idle // the utterance played out
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.readingText)
+    }
+
+    @Test
+    fun `switching off after an Idle for the replaced reply still stops the reply that has already started`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val session = FakeSessionRepo(tokens = listOf("First reply."))
+        val (vm, _, _) = makeViewModel(session = session, playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle()
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()
+        playback.recap.value = UiRecapPlaybackState.Speaking
+        advanceUntilIdle()
+        session.tokens = listOf("Second reply.")
+        vm.send("two")
+        advanceUntilIdle()                               // B started (its speak call has returned)
+        playback.recap.value = UiRecapPlaybackState.Idle // the late Idle for A clears the reading text
+        advanceUntilIdle()
+
+        vm.setAutoReadAloud(false)
+
+        assertEquals(1, playback.stopped)
+    }
+
     @Test
     fun `dismissError clears the banner`() = runTest(dispatcher) {
         val session = FakeSessionRepo(throwOnChat = LlmError.Transport(ProviderId.Claude, IllegalStateException("eof")))
