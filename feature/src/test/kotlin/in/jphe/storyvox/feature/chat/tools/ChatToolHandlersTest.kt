@@ -293,6 +293,20 @@ class ChatToolHandlersTest {
     }
 
     @Test
+    fun `get_book_details never asks a source that is switched off, even one that could resolve the id`() = runTest {
+        val detail = FictionDetail(
+            summary = summary("g1", "gutenberg", "Moby Dick", "Herman Melville"),
+            chapters = listOf(chapterInfo("c1", 0)),
+            genres = emptyList(),
+            wordCount = 1L,
+        )
+        val off = FakeSearchSource("gutenberg", "Gutenberg", pageOf(), detailResult = FictionResult.Success(detail))
+        val handlers = makeHandlers(sourceRegistry = registryOf(descriptorFor(off, defaultEnabled = false)))
+        val result = handlers.getBookDetails(buildJsonObject { put("fictionId", "g1") })
+        assertTrue("Expected Error, got $result", result is ToolResult.Error)
+    }
+
+    @Test
     fun `get_book_details errors when no enabled source can resolve the id`() = runTest {
         val src = FakeSearchSource("gutenberg", "Gutenberg", pageOf()) // detail defaults to NotFound
         val handlers = makeHandlers(sourceRegistry = registryOf(descriptorFor(src)))
