@@ -123,7 +123,7 @@ class PlayerVoiceHands @Inject constructor(
         return VoiceTitleSearch.search(query, sources, sourceDispatcher = Dispatchers.IO)
     }
 
- by updatedAt, newest first); its words are the body, else the transcript. */
+    /** The newest note (the list is ordered by updatedAt, newest first); its words are the body, else the transcript. */
     override suspend fun lastNote(): VoiceNote? {
         val n = runCatching { notes.observeAll().first().firstOrNull() }.getOrNull() ?: return null
         val text = n.body?.takeIf { it.isNotBlank() } ?: n.transcript
