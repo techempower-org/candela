@@ -25,7 +25,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withTimeoutOrNull
@@ -63,7 +62,7 @@ class MicWordsEars @Inject constructor(
         const val FIRST_WORD_MS = 6_000L
         const val GAP_MS = 2_000L
         const val MAX_MS = 15_000L
-        const val DRAIN_MS = 50L          // lets the collector take what the flush emitted
+        const val DRAIN_MS = 500L         // the most the pass waits for the end marker after the flush
         const val PREPARE_MS = 300_000L   // 45 MB in five minutes is about 150 kB/s
     }
 }
@@ -188,8 +187,11 @@ internal suspend fun listenOnceFrom(
 ): String? {
     val words = mutableListOf<String>()
     var lastWordAt = 0L
+    val ended = kotlinx.coroutines.CompletableDeferred<Unit>()
     val collector = scope.launch {
-        mic.words.collect { synchronized(words) { words += it.text }; lastWordAt = now() }
+        mic.words.collect {
+            if (it.end) ended.complete(Unit) else { synchronized(words) { words += it.text }; lastWordAt = now() }
+        }
     }
     val started = now()
     mic.start()
@@ -206,8 +208,9 @@ internal suspend fun listenOnceFrom(
         // stop capture and wait (bounded) for its held-back last word, let the collector take it, then stop collecting
         withContext(NonCancellable) {
             mic.stopAndFlush()
-            yield()
-            delay(MicWordsEars.DRAIN_MS)
+            // the source says when it has emitted its last word (RecognizedWord.END); the wait is only a bound for a
+            // source that never does
+            withTimeoutOrNull(MicWordsEars.DRAIN_MS) { ended.await() }
             collector.cancel()
         }
     }
