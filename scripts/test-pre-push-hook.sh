@@ -12,6 +12,7 @@ R="$(cd "$(dirname "$0")/.." && pwd)"; H="$R/.githooks/pre-push"
 pass=0; fail=0
 ok()  { echo "PASS: $*"; pass=$((pass + 1)); }
 bad() { echo "FAIL: $*"; fail=$((fail + 1)); }
+mkdir -p "${XDG_RUNTIME_DIR:-$HOME/.cache}" || { echo "FAIL: base dir"; exit 1; }
 T=$(mktemp -d "${XDG_RUNTIME_DIR:-$HOME/.cache}/test-pre-push-hook.XXXXXX") || { echo "FAIL: mktemp"; exit 1; }
 trap 'rm -rf -- "$T"' EXIT
 # The installed pass is found BEFORE HOME moves to the fixture (override: PD_PREPUSH_UNDER_TEST); it is only read.
