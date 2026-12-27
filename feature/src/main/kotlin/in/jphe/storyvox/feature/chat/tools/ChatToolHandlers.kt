@@ -12,6 +12,7 @@ import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
 import `in`.jphe.storyvox.feature.api.FictionRepositoryUi
 import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
 import `in`.jphe.storyvox.feature.api.SettingsRepositoryUi
+import `in`.jphe.storyvox.feature.sources.SearchableSources
 import `in`.jphe.storyvox.llm.tools.StoryvoxToolSpecs
 import `in`.jphe.storyvox.llm.tools.ToolHandler
 import `in`.jphe.storyvox.llm.tools.ToolRegistry
@@ -39,9 +40,10 @@ import kotlinx.serialization.json.jsonPrimitive
  * targeting the wrong book on a search-shaped prompt.
  *
  * Issue #1227 — `search_sources` / `get_book_details` reach the source
- * backends through [sourceRegistry], honoring the same enabled-set
- * projection the Browse screen uses (`sourcePluginsEnabled[id]` with a
- * `defaultEnabled` fallback). Auth-gated or unreachable sources are
+ * backends through [sourceRegistry], asking only the sources the user has
+ * switched on ([SearchableSources.enabledOnly]: `sourcePluginsEnabled[id]`
+ * with a `defaultEnabled` fallback; a subset of what the Browse screen
+ * shows, which adds fallbacks of its own). Auth-gated or unreachable sources are
  * skipped so one signed-out backend never sinks the whole search.
  */
 class ChatToolHandlers(
@@ -220,7 +222,7 @@ class ChatToolHandlers(
         val limit = (args["limit"]?.jsonPrimitive?.intOrNull ?: StoryvoxToolSpecs.SEARCH_LIMIT_DEFAULT)
             .coerceIn(1, StoryvoxToolSpecs.SEARCH_LIMIT_MAX)
 
-        val searchable = enabledDescriptors().filter { it.supportsSearch }
+        val searchable = SearchableSources.filter(sourceRegistry.descriptors, enabledMap())
         if (searchable.isEmpty()) {
             return ToolResult.Error(
                 "No searchable sources are enabled right now — turn some " +
@@ -312,17 +314,16 @@ class ChatToolHandlers(
 
     // ── Source helpers ─────────────────────────────────────────────
 
-    /** The enabled subset of registered sources, mirroring the Browse
-     *  screen's projection: an explicit `sourcePluginsEnabled[id]` wins,
+    /** The enabled subset of registered sources, by the shared rule in
+     *  [SearchableSources.enabledOnly]: an explicit `sourcePluginsEnabled[id]` wins,
      *  else the plugin's `defaultEnabled`. Settings read failures
      *  degrade to "defaults only" rather than throwing. */
     private suspend fun enabledDescriptors(): List<SourcePluginDescriptor> {
-        val enabledMap = runCatching { settingsRepo.settings.first().sourcePluginsEnabled }
-            .getOrDefault(emptyMap())
-        return sourceRegistry.descriptors.filter { d ->
-            enabledMap[d.id] ?: d.defaultEnabled
-        }
+        return SearchableSources.enabledOnly(sourceRegistry.descriptors, enabledMap())
     }
+
+    private suspend fun enabledMap(): Map<String, Boolean> =
+        runCatching { settingsRepo.settings.first().sourcePluginsEnabled }.getOrDefault(emptyMap())
 
     /** True when [needle] names this source by id or display name
      *  (case-insensitive) — the two handles the model is likely to use. */

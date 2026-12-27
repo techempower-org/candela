@@ -23,6 +23,7 @@ import `in`.jphe.storyvox.feature.api.UiFiction
 import `in`.jphe.storyvox.feature.api.UiFollow
 import `in`.jphe.storyvox.feature.api.UiPlaybackState
 import `in`.jphe.storyvox.feature.api.UiRecapPlaybackState
+import `in`.jphe.storyvox.feature.api.UiSpeakOutcome
 import `in`.jphe.storyvox.feature.api.UiSleepTimerMode
 import `in`.jphe.storyvox.llm.FeatureKind
 import `in`.jphe.storyvox.llm.LlmConfig
@@ -82,11 +83,12 @@ class ChatViewModelTest {
         settings: FakeSettingsRepo = FakeSettingsRepo(),
         memory: FakeFictionMemoryRepo = FakeFictionMemoryRepo(),
         fictionRepo: FakeFictionRepo = FakeFictionRepo(fictionId, fictionTitle),
+        playback: FakePlayback = FakePlayback(playbackState),
     ): Triple<ChatViewModel, FakeSessionRepo, FakeFictionMemoryRepo> {
         val vm = ChatViewModel(
             sessionRepo = session,
             fictionRepo = fictionRepo,
-            playback = FakePlayback(playbackState),
+            playback = playback,
             configFlow = flowOf(config),
             settingsRepo = settings,
             memoryRepo = memory,
@@ -230,6 +232,400 @@ class ChatViewModelTest {
         assertTrue(err is ChatError.AuthFailed)
         // streaming cleared even on error.
         assertNull(vm.uiState.value.streaming)
+    }
+
+    // ── Slice 6 (Flow 5949d2d0, voice-first): chat replies read aloud automatically ──
+
+    @Test
+    fun `read-back text is the trimmed reply, and nothing when off or blank`() {
+        assertEquals("Hello, reader.", ChatReadBack.textToSpeak(auto = true, reply = "  Hello, reader.\n"))
+        assertNull(ChatReadBack.textToSpeak(auto = false, reply = "Hello, reader."))
+        assertNull(ChatReadBack.textToSpeak(auto = true, reply = "   "))
+        assertNull(ChatReadBack.textToSpeak(auto = true, reply = ""))
+    }
+
+    @Test
+    fun `auto read-back speaks the finished reply once`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Hello, ", "reader.")), playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+
+        vm.send("What just happened?")
+        advanceUntilIdle()
+
+        assertEquals(listOf("Hello, reader."), playback.spoken)
+    }
+
+    @Test
+    fun `auto read-back is off by default and a reply is then not spoken`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Hello, ", "reader.")), playback = playback)
+        collectUiState(vm)
+
+        assertEquals(false, vm.autoReadAloud.value)
+        vm.send("What just happened?")
+        advanceUntilIdle()
+
+        assertTrue(playback.spoken.isEmpty())
+    }
+
+    @Test
+    fun `a failed reply is not read aloud`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val session = FakeSessionRepo(throwOnChat = LlmError.AuthFailed(ProviderId.Claude, "bad key"))
+        val (vm, _, _) = makeViewModel(session = session, playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+
+        vm.send("hi")
+        advanceUntilIdle()
+
+        assertTrue(playback.spoken.isEmpty())
+    }
+
+    @Test
+    fun `an empty reply is not read aloud`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("  ")), playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+
+        vm.send("hi")
+        advanceUntilIdle()
+
+        assertTrue(playback.spoken.isEmpty())
+    }
+
+    @Test
+    fun `turning auto read-back off stops the reply being read`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Hello, reader.")), playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.send("hi")
+        advanceUntilIdle()
+
+        vm.setAutoReadAloud(false)
+
+        advanceUntilIdle()
+        assertEquals(1, playback.stopped)
+        assertEquals(false, vm.autoReadAloud.value)
+        assertNull(vm.uiState.value.readingText)
+    }
+
+    @Test
+    fun `switching auto read-back off with nothing being read does not call stop`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(playback = playback)
+        vm.setAutoReadAloud(true)
+        vm.setAutoReadAloud(false)
+        assertEquals(0, playback.stopped)
+    }
+
+    @Test
+    fun `chapter audio is paused before an automatic read-back speaks`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Hello, reader.")), playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+
+        vm.send("hi")
+        advanceUntilIdle()
+
+        assertEquals(listOf("pause", "speak:Hello, reader."), playback.log)
+    }
+
+    @Test
+    fun `switching auto read-back off while the reply is still streaming speaks nothing`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Hello, ", "reader."), gate = gate), playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.send("hi")
+        advanceUntilIdle() // first token out, parked on the gate
+
+        vm.setAutoReadAloud(false)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(playback.log.isEmpty())
+    }
+
+    @Test
+    fun `a replaced stream does not speak its old reply`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val oldGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val session = FakeSessionRepo(tokens = listOf("A", "A2"), gate = oldGate)
+        val (vm, _, _) = makeViewModel(session = session, playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.send("first")
+        advanceUntilIdle() // first stream emits "A", parks on oldGate
+
+        session.tokens = listOf("B")
+        session.gate = null
+        vm.send("second")
+        advanceUntilIdle()
+        oldGate.complete(Unit) // the cancelled first job unwinds now
+        advanceUntilIdle()
+
+        assertEquals(listOf("B"), playback.spoken)
+    }
+
+    // ── CodeRabbit threads on #1935 ──
+
+    @Test
+    fun `switching auto read-back off cancels a reply whose voice is still loading`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        playback.speakGate = gate
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Hello, reader.")), playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.send("hi")
+        advanceUntilIdle() // speakText has started and waits for the voice
+
+        vm.setAutoReadAloud(false)
+        gate.complete(Unit) // the voice finishes loading
+        advanceUntilIdle()
+
+        assertEquals(listOf("pause", "speak:Hello, reader."), playback.log) // no "done:" line: the speech was cancelled
+    }
+
+    @Test
+    fun `a failed partial reply is not read even if the error banner is dismissed while memory is recorded`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val memory = FakeFictionMemoryRepo()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        memory.recordGate = gate
+        val session = FakeSessionRepo(
+            tokens = listOf("Vin is a Mistborn who works with the crew."),
+            throwAfterTokens = LlmError.Transport(ProviderId.Claude, IllegalStateException("eof")),
+        )
+        val (vm, _, _) = makeViewModel(session = session, memory = memory, playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.send("Tell me about Vin")
+        advanceUntilIdle() // stream failed, banner set, memory recording parked
+
+        vm.dismissError()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(playback.spoken.isEmpty())
+    }
+
+    @Test
+    fun `the reply being read keeps the stored turn text as its identity so its bubble can show Stop`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("  Hello, reader.\n")), playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.send("hi")
+        advanceUntilIdle()
+
+        assertEquals(listOf("Hello, reader."), playback.spoken) // the spoken words are trimmed
+        assertEquals(vm.uiState.value.turns.last().text, vm.uiState.value.readingText) // the bubble match is on the stored text
+    }
+
+    // ── CodeRabbit round 2 on #1935 ──
+
+    @Test
+    fun `an engine Idle for the replaced reply does not let a waiting automatic read speak after the toggle is off`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val session = FakeSessionRepo(tokens = listOf("First reply."))
+        val (vm, _, _) = makeViewModel(session = session, playback = playback)
+        collectUiState(vm)
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()                               // reply A is read
+        playback.recap.value = UiRecapPlaybackState.Speaking
+        advanceUntilIdle()
+
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        playback.speakGate = gate                        // B's voice is still loading
+        session.tokens = listOf("Second reply.")
+        vm.send("two")
+        advanceUntilIdle()                               // B asked to speak and waits
+        playback.recap.value = UiRecapPlaybackState.Idle // stopping A reports Idle, which clears the reading text
+        advanceUntilIdle()
+
+        vm.setAutoReadAloud(false)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue(playback.log.toString(), playback.log.none { it.startsWith("done:") })
+    }
+
+    @Test
+    fun `switching auto read-back off does not stop a read the user started by hand`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle() // the view model's own Idle collector has run, so it cannot clear the text below
+        vm.setAutoReadAloud(true)
+        vm.readAloud("A bubble the user tapped.")
+        advanceUntilIdle()
+
+        vm.setAutoReadAloud(false)
+        advanceUntilIdle()
+
+        assertEquals(0, playback.stopped)
+        assertEquals("A bubble the user tapped.", vm.uiState.value.readingText)
+    }
+
+    // ── #1936: reading identity across the engine's transient Idle ──
+
+    @Test
+    fun `an Idle for the replaced reply keeps the waiting reply's reading identity so its bubble offers Stop`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val session = FakeSessionRepo(tokens = listOf("First reply."))
+        val (vm, _, _) = makeViewModel(session = session, playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle()
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()                               // reply A is read
+        playback.recap.value = UiRecapPlaybackState.Speaking
+        advanceUntilIdle()
+
+        playback.speakGate = kotlinx.coroutines.CompletableDeferred<Unit>() // B's voice is still loading
+        session.tokens = listOf("Second reply.")
+        vm.send("two")
+        advanceUntilIdle()                               // B asked to speak and waits
+        playback.recap.value = UiRecapPlaybackState.Idle // stopping A reports Idle
+        advanceUntilIdle()
+
+        assertEquals("Second reply.", vm.uiState.value.readingText)
+    }
+
+    @Test
+    fun `a natural end still clears the reading identity once the speech has started`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Only reply.")), playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle()
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()
+        playback.recap.value = UiRecapPlaybackState.Speaking
+        advanceUntilIdle()
+
+        playback.recap.value = UiRecapPlaybackState.Idle // the utterance played out
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.readingText)
+    }
+
+    @Test
+    fun `switching off after an Idle for the replaced reply still stops the reply that has already started`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val session = FakeSessionRepo(tokens = listOf("First reply."))
+        val (vm, _, _) = makeViewModel(session = session, playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle()
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()
+        playback.recap.value = UiRecapPlaybackState.Speaking
+        advanceUntilIdle()
+        session.tokens = listOf("Second reply.")
+        vm.send("two")
+        advanceUntilIdle()                               // B started (its speak call has returned)
+        playback.recap.value = UiRecapPlaybackState.Idle // the late Idle for A: ignored, B's own Speaking was not seen yet
+        advanceUntilIdle()
+
+        vm.setAutoReadAloud(false)
+
+        assertEquals(1, playback.stopped)
+    }
+
+    @Test
+    fun `a waiting reply whose speech never starts does not leave its Stop control behind`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val session = FakeSessionRepo(tokens = listOf("First reply."))
+        val (vm, _, _) = makeViewModel(session = session, playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle()
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()                               // reply A is read (the fake reports Speaking)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        playback.speakGate = gate                        // B's voice is still loading
+        playback.speakNoSpeech = true                    // and B will be dropped: no speech, no Speaking
+        session.tokens = listOf("Second reply.")
+        vm.send("two")
+        advanceUntilIdle()
+        playback.recap.value = UiRecapPlaybackState.Idle // the Idle for A is held back while B waits
+        advanceUntilIdle()
+
+        gate.complete(Unit)                              // B's speakText returns with no speech
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.readingText)
+    }
+
+    @Test
+    fun `a reply that started speaking keeps its Stop control even if the state mirror has not caught up`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        playback.delayForwarding = true                  // speakText returns Started while the mirror still shows Idle
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Only reply.")), playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle()
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()
+
+        assertEquals("Only reply.", vm.uiState.value.readingText)
+    }
+
+    @Test
+    fun `a late Idle for the replaced reply does not clear the identity of a reply that already returned Started`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val session = FakeSessionRepo(tokens = listOf("First reply."))
+        val (vm, _, _) = makeViewModel(session = session, playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle()
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()                               // reply A is playing (mirror: Speaking)
+        playback.delayForwarding = true                  // reply B's speakText returns Started, mirror not updated yet
+        session.tokens = listOf("Second reply.")
+        vm.send("two")
+        advanceUntilIdle()                               // B's read job has completed
+        playback.recap.value = UiRecapPlaybackState.Idle // THEN the mirror delivers A's stop-Idle
+        advanceUntilIdle()
+
+        assertEquals("Second reply.", vm.uiState.value.readingText)
+
+        playback.recap.value = UiRecapPlaybackState.Speaking // B's own Speaking arrives
+        advanceUntilIdle()
+        playback.recap.value = UiRecapPlaybackState.Idle     // and B plays out
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.readingText)
+    }
+
+    @Test
+    fun `switching auto read-back off does not stop a recap read started elsewhere after an automatic read ended`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Only reply.")), playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle()
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()                               // the automatic read plays (mirror: Speaking)
+        playback.recap.value = UiRecapPlaybackState.Idle // and ends naturally
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.readingText)
+
+        playback.recap.value = UiRecapPlaybackState.Speaking // a recap read starts from another screen, not this VM
+        advanceUntilIdle()
+        vm.setAutoReadAloud(false)
+
+        assertEquals(0, playback.stopped)
     }
 
     @Test
@@ -464,6 +860,8 @@ class ChatViewModelTest {
 private class FakeSessionRepo(
     var tokens: List<String> = emptyList(),
     var throwOnChat: Throwable? = null,
+    /** Thrown after every token was emitted: a stream that fails part-way. */
+    var throwAfterTokens: Throwable? = null,
     /** Issue #1057 — when non-null, the stream emits its first token,
      *  then suspends on [gate] before continuing. Lets a test wedge a
      *  second send() in between to reproduce the cancel-replace race
@@ -525,6 +923,7 @@ private class FakeSessionRepo(
             // requires.
             if (index == 0) gate?.await()
         }
+        throwAfterTokens?.let { throw it }
         // On clean completion, the real repo persists the assistant
         // turn — replicate so observeMessages reflects history.
         messages.update { it + LlmMessage(LlmMessage.Role.assistant, buf.toString()) }
@@ -745,9 +1144,12 @@ private fun uiFictionOf(id: String, title: String) = UiFiction(
 private class FakePlayback(initial: UiPlaybackState) : PlaybackControllerUi {
     override val state: StateFlow<UiPlaybackState> = MutableStateFlow(initial).asStateFlow()
     override val chapterText: Flow<String> = flowOf("")
-    override val recapPlayback: Flow<UiRecapPlaybackState> = flowOf(UiRecapPlaybackState.Idle)
+    /** The engine's recap state; a test drives it to Speaking and back to Idle like the real engine does. */
+    val recap = MutableStateFlow(UiRecapPlaybackState.Idle)
+    override val recapPlayback: Flow<UiRecapPlaybackState> = recap
     override fun play() = Unit
-    override fun pause() = Unit
+    val log: MutableList<String> = mutableListOf()
+    override fun pause() { log += "pause" }
     override fun seekTo(ms: Long) = Unit
     override fun seekToChar(charOffset: Int) = Unit
     override fun skipForward() = Unit
@@ -769,8 +1171,25 @@ private class FakePlayback(initial: UiPlaybackState) : PlaybackControllerUi {
     ) = Unit
     override fun startSleepTimer(mode: UiSleepTimerMode) = Unit
     override fun cancelSleepTimer() = Unit
-    override suspend fun speakText(text: String) = Unit
-    override fun stopSpeaking() = Unit
+    val spoken: MutableList<String> = mutableListOf()
+    var stopped: Int = 0
+    /** When set, speakText parks here after starting, like a voice that is still loading. */
+    var speakGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    override suspend fun speakText(text: String) {
+        spoken += text; log += "speak:$text"
+        speakGate?.let { it.await(); log += "done:$text" }
+        // the real engine reports Speaking once an utterance has started; a dropped one (engine unavailable) never does
+        if (!speakNoSpeech && !delayForwarding) recap.value = UiRecapPlaybackState.Speaking
+    }
+    override suspend fun speakTextForOutcome(text: String): UiSpeakOutcome {
+        speakText(text)
+        return if (speakNoSpeech) UiSpeakOutcome.Unavailable else UiSpeakOutcome.Started
+    }
+    /** When true the engine's Speaking is not mirrored yet when speakText returns (the real controller forwards it through a separate collector). */
+    var delayForwarding: Boolean = false
+    /** When true, speakText returns without any speech, like a dropped utterance (no engine bound). */
+    var speakNoSpeech: Boolean = false
+    override fun stopSpeaking() { stopped++ }
     override fun bookmarkHere() = Unit
     override fun clearBookmark() = Unit
     override fun jumpToBookmark() = Unit
@@ -925,6 +1344,9 @@ private class FakeFictionMemoryRepo : FictionMemoryRepository {
         )
     }
 
+    /** When set, recordEntity parks here (memory recording still pending). */
+    var recordGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     override suspend fun recordEntity(
         fictionId: String,
         entityType: FictionMemoryEntry.Kind,
@@ -933,6 +1355,7 @@ private class FakeFictionMemoryRepo : FictionMemoryRepository {
         firstSeenChapterIndex: Int?,
         userEdited: Boolean,
     ) {
+        recordGate?.await()
         val key = fictionId to name.trim()
         if (!userEdited) {
             val existing = entries[key]

@@ -26,7 +26,47 @@ sealed interface VoiceCommand {
     data object PlayBriefing : VoiceCommand
     data object StopBriefing : VoiceCommand
     data object Help : VoiceCommand
+    /** Slice 5: read the newest note aloud. */
+    data object ReadLastNote : VoiceCommand
+    /** Slice 4: play the For-you feed from its top. */
+    data object PlayFeed : VoiceCommand
+    /** Slice 3: play a library book picked by title. */
+    data class PlayTitle(val fictionId: String, val title: String) : VoiceCommand
 }
+
+/** A library book the voice loop may name. */
+data class VoiceBook(val id: String, val title: String)
+
+/** What a spoken title matched in the library. */
+sealed interface TitleChoice {
+    data object None : TitleChoice
+    data class One(val book: VoiceBook) : TitleChoice
+    data class Many(val books: List<VoiceBook>) : TitleChoice
+}
+
+object VoiceTitles {
+    /** 3 exact, 2 prefix, 1 contains, 0 none, on text already normalised by [VoiceCommandParser.normalise] (the query) and a raw title. */
+    fun rank(normalisedQuery: String, title: String): Int {
+        val t = VoiceCommandParser.normalise(title)
+        return when { t == normalisedQuery -> 3; t.startsWith(normalisedQuery) -> 2; t.contains(normalisedQuery) -> 1; else -> 0 }
+    }
+
+    /** Ranks like AutoPlaybackResolver.bestTitleMatch (exact 3, prefix 2, contains 1) on normalised text; the top rank alone counts. */
+    fun choose(query: String, books: List<VoiceBook>): TitleChoice {
+        val q = VoiceCommandParser.normalise(query)
+        if (q.isEmpty()) return TitleChoice.None
+        val ranked = books.map { b ->
+            b to rank(q, b.title)
+        }.filter { it.second > 0 }
+        if (ranked.isEmpty()) return TitleChoice.None
+        val top = ranked.maxOf { it.second }
+        val best = ranked.filter { it.second == top }.map { it.first }.distinctBy { it.id }
+        return if (best.size == 1) TitleChoice.One(best[0]) else TitleChoice.Many(best.sortedBy { it.title })
+    }
+}
+
+/** The newest note as the voice loop may read it; [text] is the body or the transcript. */
+data class VoiceNote(val title: String, val text: String?, val transcribing: Boolean)
 
 /** What the player looks like right now: all the loop may say about it. */
 data class VoicePlayerFacts(
@@ -46,6 +86,9 @@ sealed interface VoiceTurn {
     data class Do(val command: VoiceCommand, val text: String) : VoiceTurn
 }
 
+/** The language a heard phrase is parsed in (#1920 item 3). English is the default everywhere. */
+enum class VoiceLanguage { English, Spanish }
+
 object VoiceCommandParser {
     private val FILLER = setOf("please", "now", "the", "a", "my", "to", "for", "me", "hey", "candela", "okay", "ok")
     private val NUMBERS = mapOf(
@@ -60,9 +103,15 @@ object VoiceCommandParser {
 
     private fun number(s: String): Int? = s.toIntOrNull() ?: NUMBERS[s]
 
-    /** A command only when the WHOLE phrase is known, else null. */
-    fun parse(raw: String): VoiceCommand? {
-        val t = normalise(raw)
+    /** [raw] as a command in [lang], only when the WHOLE phrase is known, else null (English is the default, so every existing caller is as it was). */
+    fun parse(raw: String, lang: VoiceLanguage = VoiceLanguage.English): VoiceCommand? = when (lang) {
+        VoiceLanguage.English -> parseEnglish(raw)
+        VoiceLanguage.Spanish -> parseSpanish(raw)
+    }
+
+    private fun parseEnglish(raw: String): VoiceCommand? {
+        // "for" is a filler word, so "for you" is joined before normalising or it would vanish
+        val t = normalise(raw.lowercase().replace(Regex("\\bfor you\\b"), "foryou"))
         when (t) {
             "play", "resume", "continue", "start", "keep going", "go" -> return VoiceCommand.Play
             "pause", "stop", "hold on", "wait" -> return VoiceCommand.Pause
@@ -73,10 +122,12 @@ object VoiceCommandParser {
             "normal speed", "regular speed" -> return VoiceCommand.SetSpeed(1f)
             "what is playing", "whats playing", "what is this", "now playing", "what am i listening" -> return VoiceCommand.NowPlaying
             "briefing", "play briefing", "morning briefing", "play morning briefing" -> return VoiceCommand.PlayBriefing
-            "stop briefing", "end briefing" -> return VoiceCommand.StopBriefing
+            "feed", "play feed", "foryou", "play foryou" -> return VoiceCommand.PlayFeed
+            "stop briefing", "end briefing", "stop feed", "end feed" -> return VoiceCommand.StopBriefing
             "sleep at end of chapter", "sleep end of chapter", "sleep after this chapter" -> return VoiceCommand.SleepEndOfChapter
             "cancel sleep", "cancel timer", "no sleep timer", "stop sleep timer" -> return VoiceCommand.CancelSleep
             "help", "what can i say" -> return VoiceCommand.Help
+            "read last note", "read latest note", "play last note", "play latest note" -> return VoiceCommand.ReadLastNote
         }
         Regex("^(?:skip|go) (?:forward|ahead) (.+?)(?: seconds?)?$").matchEntire(t)?.let { m -> number(m.groupValues[1])?.let { return VoiceCommand.Seek(it) } }
         Regex("^(?:skip|go|rewind) (?:back|backward|backwards)(?: (.+?))?(?: seconds?)?$").matchEntire(t)?.let { m ->
@@ -93,6 +144,73 @@ object VoiceCommandParser {
         return null
     }
 
+    /** The normalised title in "play|read|listen <x>", only when the phrase is not itself a known command. */
+    fun titleQuery(raw: String?): String? {
+        if (raw.isNullOrBlank() || parse(raw) != null) return null
+        return Regex("^(?:play|read|listen) (.+)$").matchEntire(normalise(raw))?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }
+    }
+
+    fun isYes(raw: String, lang: VoiceLanguage): Boolean =
+        if (lang == VoiceLanguage.English) isYes(raw) else normaliseEs(raw) in ES_YES
+    fun isNo(raw: String, lang: VoiceLanguage): Boolean =
+        if (lang == VoiceLanguage.English) isNo(raw) else normaliseEs(raw) in ES_NO
+
+    // ---- Spanish (#1920 item 3): the command vocabulary only; the recogniser model stays English until a Spanish one ships ----
+    private val ES_FILLER = setOf("por", "favor", "ahora", "el", "la", "mi", "hey", "candela", "oye")
+    private val ES_YES = setOf("si", "claro", "vale", "adelante", "correcto", "de acuerdo", "hazlo", "confirma", "ok", "okay", "dale", "bueno", "listo")
+    private val ES_NO = setOf("no", "cancela", "cancelar", "olvidalo", "no lo hagas", "deja")
+    private val ES_NUMBERS: Map<String, Int> = buildMap {
+        val units = listOf("un", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve")
+        units.forEachIndexed { i, w -> put(w, i + 1) }
+        put("uno", 1)
+        listOf("diez", "once", "doce", "trece", "catorce", "quince", "dieciseis", "diecisiete", "dieciocho", "diecinueve")
+            .forEachIndexed { i, w -> put(w, 10 + i) }
+        put("veinte", 20)
+        put("veintiun", 21); put("veintiuno", 21)
+        listOf("veintidos", "veintitres", "veinticuatro", "veinticinco", "veintiseis", "veintisiete", "veintiocho", "veintinueve")
+            .forEachIndexed { i, w -> put(w, 22 + i) }
+        val tens = listOf("treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa")
+        tens.forEachIndexed { i, w ->
+            put(w, 30 + 10 * i)
+            units.forEachIndexed { j, u -> put("$w y $u", 30 + 10 * i + j + 1) }
+            put("$w y uno", 30 + 10 * i + 1)
+        }
+        put("cien", 100)
+    }
+
+    /** A digit string or a Spanish number word up to 100, and "ciento" plus one up to 99. */
+    private fun esNumber(s: String): Int? =
+        s.toIntOrNull() ?: ES_NUMBERS[s] ?: s.removePrefix("ciento ").takeIf { it != s }?.let { rest -> (rest.toIntOrNull() ?: ES_NUMBERS[rest])?.takeIf { it < 100 }?.plus(100) }
+
+    /** Lower case, accents folded to plain letters, punctuation (including ¿ and ¡) gone, filler words dropped. */
+    fun normaliseEs(raw: String): String =
+        java.text.Normalizer.normalize(raw.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+            .replace(Regex("[^a-z0-9. ]"), " ").replace(Regex("\\.(?!\\d)|(?<!\\d)\\."), " ").trim().split(Regex("\\s+"))
+            .filter { it.isNotEmpty() && it !in ES_FILLER }.joinToString(" ")
+
+    private fun parseSpanish(raw: String): VoiceCommand? {
+        val t = normaliseEs(raw)
+        when (t) {
+            "reproduce", "reproducir", "continua", "continuar", "sigue", "seguir", "reanuda", "reanudar", "empieza" -> return VoiceCommand.Play
+            "pausa", "pausar", "para", "detente", "espera", "alto" -> return VoiceCommand.Pause
+            "siguiente", "siguiente capitulo", "proximo", "proximo capitulo", "salta", "salta capitulo" -> return VoiceCommand.Next
+            "anterior", "capitulo anterior", "atras", "vuelve", "volver" -> return VoiceCommand.Previous
+            "mas rapido", "acelera", "acelerar" -> return VoiceCommand.SpeedStep(true)
+            "mas lento", "mas despacio", "desacelera" -> return VoiceCommand.SpeedStep(false)
+            "velocidad normal" -> return VoiceCommand.SetSpeed(1f)
+            "que se reproduce", "que suena", "que es esto", "que estoy escuchando" -> return VoiceCommand.NowPlaying
+            "ayuda", "que puedo decir" -> return VoiceCommand.Help
+        }
+        Regex("^(?:adelanta|avanza) (.+?)(?: segundos?)?$").matchEntire(t)?.let { m -> esNumber(m.groupValues[1])?.let { return VoiceCommand.Seek(it) } }
+        Regex("^(?:retrocede|rebobina|atrasa)(?: (.+?))?(?: segundos?)?$").matchEntire(t)?.let { m ->
+            val n = if (m.groupValues[1].isEmpty()) 30 else esNumber(m.groupValues[1]) ?: return null
+            return VoiceCommand.Seek(-n)
+        }
+        Regex("^(?:duermete|apagate)(?: en)? (.+?)(?: minutos?)?$").matchEntire(t)?.let { m ->
+            esNumber(m.groupValues[1])?.takeIf { it in 1..180 }?.let { return VoiceCommand.SleepIn(it) }
+        }
+        return null
+    }
     fun isYes(raw: String): Boolean = normalise(raw) in setOf("yes", "yeah", "yep", "do it", "confirm", "sure", "go ahead", "correct")
     fun isNo(raw: String): Boolean = normalise(raw) in setOf("no", "nope", "cancel", "never mind", "dont", "dont do it", "stop that")
 }
@@ -103,6 +221,10 @@ object VoiceDialogue {
     const val DIDNT_UNDERSTAND = "Sorry, I did not catch that. Say help to hear what you can say."
     const val CANCELLED = "Okay, cancelled."
     const val FAILED = "Sorry, that did not work."
+    /** The speech model is not on the phone, so nothing could be heard (JP's 1.17.3 test, 12-12: "it didn't hear anything"). */
+    const val NO_MODEL = "I can't hear you yet: my speech model is not on this phone. I'm downloading it now, and I'll say when it's ready."
+    const val MODEL_READY = "I can hear you now. To ask me something, tap the Talk to Candela tile, or double-press while nothing is playing."
+    const val MODEL_FAILED = "The speech model did not download. Check the connection, then try again: tap the Talk to Candela tile, or double-press while nothing is playing."
 
     /** Turn one heard phrase into a reply. A null [heard] is silence. */
     fun hear(heard: String?, facts: VoicePlayerFacts): VoiceTurn {
@@ -113,6 +235,41 @@ object VoiceDialogue {
             VoiceCommand.Help -> VoiceTurn.Say(HELP)
             else -> VoiceTurn.Confirm(repeatBack(cmd), cmd)
         }
+    }
+
+    /** What is said when [c] could not be done (perform returned false): an empty feed has its own line. */
+    fun failed(c: VoiceCommand): String = when (c) {
+        VoiceCommand.PlayFeed -> "Your feed is empty."
+        is VoiceCommand.PlayTitle -> "Sorry, I could not play ${c.title}."
+        else -> FAILED
+    }
+    /** Slice 3: the reply to "play <query>" given the library's books. */
+    fun titleTurn(query: String, books: List<VoiceBook>): VoiceTurn = when (val c = VoiceTitles.choose(query, books)) {
+        TitleChoice.None -> VoiceTurn.Say("I could not find $query in your library.")
+        is TitleChoice.One -> VoiceCommand.PlayTitle(c.book.id, c.book.title).let { VoiceTurn.Confirm(repeatBack(it), it) }
+        is TitleChoice.Many -> {
+            val names = c.books.map { it.title }
+            val list = if (names.size <= 3) {
+                if (names.size == 2) "${names[0]} and ${names[1]}" else names.dropLast(1).joinToString(", ") + " and " + names.last()
+            } else names.take(3).joinToString(", ") + " and ${names.size - 3} more"
+            VoiceTurn.Say("I found ${names.size} books: $list. Say the full title.")
+        }
+    }
+
+    private const val NOTE_MAX_CHARS = 400
+
+    /** Slice 5: the spoken answer to "read my last note"; a question, so never confirmed. */
+    fun noteTurn(note: VoiceNote?): VoiceTurn {
+        if (note == null) return VoiceTurn.Say("You have no notes yet.")
+        val text = note.text?.trim()?.replace(Regex("\\s+"), " ")?.takeIf { it.isNotEmpty() }
+        if (text == null) {
+            return VoiceTurn.Say(if (note.transcribing) "Your last note is still being transcribed." else "Your last note has no text.")
+        }
+        val title = note.title.trim()
+        val lead = if (title.isEmpty()) "Your last note: " else "Your last note, $title: "
+        if (text.length <= NOTE_MAX_CHARS) return VoiceTurn.Say(lead + text)
+        val cut = text.lastIndexOf(' ', NOTE_MAX_CHARS).takeIf { it > NOTE_MAX_CHARS / 2 } ?: NOTE_MAX_CHARS
+        return VoiceTurn.Say(lead + text.substring(0, cut).trimEnd(' ', ',', ';', ':', '.', '-') + ". That is the start of it.")
     }
 
     /** The answer to a repeat-back. */
@@ -140,7 +297,9 @@ object VoiceDialogue {
         VoiceCommand.CancelSleep -> "Cancel the sleep timer. Say yes."
         VoiceCommand.PlayBriefing -> "Play your briefing. Say yes."
         VoiceCommand.StopBriefing -> "Stop the briefing. Say yes."
-        VoiceCommand.NowPlaying, VoiceCommand.Help -> error("a question is never confirmed")
+        VoiceCommand.PlayFeed -> "Play your feed. Say yes."
+        is VoiceCommand.PlayTitle -> "Play ${c.title}. Say yes."
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> error("a question is never confirmed")
     }
 
     fun done(c: VoiceCommand): String = when (c) {
@@ -156,7 +315,9 @@ object VoiceDialogue {
         VoiceCommand.CancelSleep -> "Sleep timer off."
         VoiceCommand.PlayBriefing -> "Playing your briefing."
         VoiceCommand.StopBriefing -> "Briefing stopped."
-        VoiceCommand.NowPlaying, VoiceCommand.Help -> ""
+        VoiceCommand.PlayFeed -> "Playing your feed."
+        is VoiceCommand.PlayTitle -> "Playing ${c.title}."
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> ""
     }
 
     private fun fmt(s: Float): String = if (s == s.toInt().toFloat()) s.toInt().toString() else "%.2f".format(s).trimEnd('0')

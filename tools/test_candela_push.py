@@ -2,6 +2,8 @@
 
 import importlib.machinery
 import importlib.util
+import contextlib
+import io
 import json
 import os
 import stat
@@ -198,6 +200,88 @@ class PushFlowTest(unittest.TestCase):
         attrs_file = Path(__file__).resolve().parent.parent / "core-sync" / "instant.attrs.json"
         allowed = set(json.loads(attrs_file.read_text())["blobs"])
         self.assertEqual(set(row), allowed)
+
+
+class JsonAndPreviewTest(unittest.TestCase):
+    """#1885: `list --json` prints machine-readable items; `clear --dry-run` and `remove --dry-run` preview
+    what they would delete and write nothing."""
+
+    def _fake(self, store, writes):
+        def fake_post(path, body, headers=None):
+            if path.startswith("/admin/query"):
+                row_id = body["query"]["blobs"]["$"]["where"]["id"]
+                return {"blobs": [store[row_id]] if row_id in store else []}
+            if path.startswith("/admin/transact"):
+                writes.append(body)
+                _, _, row_id, attrs = body["steps"][0]
+                store[row_id] = attrs
+                return {}
+            raise AssertionError(path)
+        return fake_post
+
+    def _seed(self):
+        store, writes = {}, []
+        cfg = {"appId": "app", "userId": "u-1", "refreshToken": "rt"}
+        with mock.patch.object(cp, "post", self._fake(store, writes)), mock.patch.object(cp, "load_config", lambda: cfg):
+            cp.cmd_push(cp.build_parser().parse_args(["push", "https://x.org/a", "--from", "box"]))
+            cp.cmd_push(cp.build_parser().parse_args(["push", "--text", "hello there", "--title", "T", "--from", "box"]))
+        writes.clear()
+        return store, writes, cfg
+
+    def _run(self, store, writes, cfg, argv):
+        out = io.StringIO()
+        with mock.patch.object(cp, "post", self._fake(store, writes)), mock.patch.object(cp, "load_config", lambda: cfg), \
+                contextlib.redirect_stdout(out):
+            args = cp.build_parser().parse_args(cp.normalize_argv(argv))
+            rc = args.fn(args)
+        return rc, out.getvalue()
+
+    def test_list_json(self):
+        store, writes, cfg = self._seed()
+        rc, out = self._run(store, writes, cfg, ["list", "--json"])
+        self.assertEqual(rc, 0)
+        items = json.loads(out)
+        self.assertEqual([i["kind"] for i in items], ["url", "text"])
+        self.assertEqual(set(items[0]), {"id", "kind", "title", "url", "from", "at"})
+        self.assertEqual(items[0]["url"], "https://x.org/a")
+        self.assertEqual(items[1]["title"], "T")
+        self.assertEqual(items[1]["from"], "box")
+        self.assertEqual(writes, [])
+
+    def test_list_json_empty_is_an_empty_array(self):
+        store, writes, cfg = {}, [], {"appId": "app", "userId": "u-1", "refreshToken": "rt"}
+        rc, out = self._run(store, writes, cfg, ["list", "--json"])
+        self.assertEqual((rc, json.loads(out)), (0, []))
+
+    def test_clear_dry_run_writes_nothing(self):
+        store, writes, cfg = self._seed()
+        rc, out = self._run(store, writes, cfg, ["clear", "--dry-run"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(writes, [])
+        self.assertIn("Would clear 2 item(s)", out)
+        self.assertEqual(len(json.loads(store[cp.inbox_row_id("u-1")]["payload"])["items"]), 2)
+
+    def test_clear_dry_run_json(self):
+        store, writes, cfg = self._seed()
+        rc, out = self._run(store, writes, cfg, ["clear", "--dry-run", "--json"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(writes, [])
+        self.assertEqual(json.loads(out)["would_remove"], 2)
+
+    def test_remove_dry_run_writes_nothing(self):
+        store, writes, cfg = self._seed()
+        first = json.loads(store[cp.inbox_row_id("u-1")]["payload"])["items"][0]["id"]
+        rc, out = self._run(store, writes, cfg, ["remove", first[:6], "--dry-run"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(writes, [])
+        self.assertIn("Would remove 1 item(s)", out)
+
+    def test_clear_still_clears(self):
+        store, writes, cfg = self._seed()
+        rc, out = self._run(store, writes, cfg, ["clear"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(writes), 1)
+        self.assertEqual(json.loads(store[cp.inbox_row_id("u-1")]["payload"])["items"], [])
 
 
 if __name__ == "__main__":
