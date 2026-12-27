@@ -109,13 +109,13 @@ class CaptureSessionTest {
             s.run { buf -> if (first) { first = false; stream.text = "sleep in twenty"; loud.copyInto(buf); loud.size } else awaitCancellation() }
         }
         advanceUntilIdle()
-        assertEquals(listOf("sleep", "in"), emitted)     // the job is running, with its tail still held back
+        assertEquals("running", listOf("sleep", "in"), emitted)     // the job is running, with its tail still held back
         job.cancel()
         runCurrent()
-        assertEquals(true, reachedTail)                  // the flush is under way and its emit is stuck
+        assertEquals("tail reached", true, reachedTail)                  // the flush is under way and its emit is stuck
         advanceTimeBy(1_000)                             // well past the flush bound, in virtual time
         runCurrent()
-        assertEquals(true, job.isCompleted)
+        assertEquals("completed in bound", true, job.isCompleted)
     }
 
     @Test fun `stopping with nothing said emits nothing`() = runTest {
