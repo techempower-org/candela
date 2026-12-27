@@ -8,6 +8,7 @@ import `in`.jphe.storyvox.data.source.FictionSourceIdResolver
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
 import `in`.jphe.storyvox.feature.feed.FeedLogic
 import `in`.jphe.storyvox.data.repository.LibraryRepository
+import `in`.jphe.storyvox.feature.api.UiSpeakOutcome
 import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
 import `in`.jphe.storyvox.feature.api.UiSleepTimerMode
 import `in`.jphe.storyvox.playback.auto.AutoPlaybackResolver
@@ -171,10 +172,11 @@ class PlayerVoiceHands @Inject constructor(
     }
 
     override suspend fun speak(text: String) {
-        playback.speakText(text)
-        // STOPGAP: speakText returns when speech STARTS, not when it ends (EnginePlayer.speak), so a following
-        // listen would hear the prompt. Wait a length-based estimate; the real fix is an await-completion seam (row).
-        delay(400L + text.length * 70L)
+        // speakText returns when speech STARTS (EnginePlayer.speak): subscribe first, speak, and wait for the engine's
+        // Speaking then Idle before the mic opens; the old length estimate is only the ceiling (#1920 item 1)
+        VoiceSpeech.speakAndAwait(playback.recapPlayback, VoiceSpeech.ceilingMs(text)) {
+            playback.speakTextForOutcome(text) == UiSpeakOutcome.Started
+        }
     }
 
     override suspend fun pauseNarration(): Boolean {
