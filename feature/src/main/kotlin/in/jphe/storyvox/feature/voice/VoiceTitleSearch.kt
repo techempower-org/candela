@@ -26,5 +26,25 @@ object VoiceTitleSearch {
         query: String,
         sources: List<VoiceSearchSource>,
         boundMs: Long = BOUND_MS,
-    ): List<VoiceResult> = emptyList() // STUB: red first
+    ): List<VoiceResult> {
+        val q = VoiceCommandParser.normalise(query)
+        if (q.isEmpty()) return emptyList()
+        val done = ConcurrentHashMap<Int, List<VoiceResult>>()
+        coroutineScope {
+            val jobs = sources.mapIndexed { i, source ->
+                launch {
+                    // a source that throws or is offline contributes nothing; a cancellation is not swallowed
+                    val hits = try { source.search(query) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                    done[i] = hits
+                }
+            }
+            withTimeoutOrNull(boundMs) { jobs.joinAll() }
+            jobs.forEach { it.cancel() }   // whatever has not come back by the bound is dropped
+        }
+        // source order first (the Search screen's), so a duplicate is spoken from the first source that returned it
+        val inOrder = sources.indices.flatMap { done[it].orEmpty() }
+        val distinct = inOrder.distinctBy { VoiceCommandParser.normalise(it.title) + "|" + VoiceCommandParser.normalise(it.author) }
+        // sortedByDescending is stable: equal ranks keep the order above
+        return distinct.sortedByDescending { VoiceTitles.rank(q, it.title) }.take(MAX_RESULTS)
+    }
 }
