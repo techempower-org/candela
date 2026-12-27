@@ -17,7 +17,7 @@ object SearchableSources {
         supportsSearch && isEnabled(id, defaultEnabled, enabled)
 
     fun enabledOnly(descriptors: List<SourcePluginDescriptor>, enabled: Map<String, Boolean>): List<SourcePluginDescriptor> =
-        descriptors /* MUTANT B */
+        descriptors.filter { isEnabled(it.id, it.defaultEnabled, enabled) }
 
     fun filter(descriptors: List<SourcePluginDescriptor>, enabled: Map<String, Boolean>): List<SourcePluginDescriptor> =
         descriptors.filter { isSearchable(it.id, it.defaultEnabled, it.supportsSearch, enabled) }
