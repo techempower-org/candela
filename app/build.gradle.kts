@@ -246,7 +246,9 @@ val hasPlayPublisherCredentials: Boolean = playPublisherCredentialsPath != null 
 
 android {
     namespace = "in.jphe.storyvox"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }   // 37.1: compose 1.13 needs it; targetSdk and minSdk are unchanged
+    }
     // #1691 — pin the NDK used to strip / extract native debug symbols.
     // Unpinned, AGP asks for its own default NDK (28.2.13676358 on AGP 9.3),
     // which katana does not have (it has 27.2 and 29.0). The katana AAB
