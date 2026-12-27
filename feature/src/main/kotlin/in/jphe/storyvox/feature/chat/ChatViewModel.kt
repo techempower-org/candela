@@ -441,10 +441,11 @@ class ChatViewModel @Inject constructor(
     /** Voice-first slice 6: speak each reply that finishes cleanly. Turning it off also stops a reply being read. */
     fun setAutoReadAloud(on: Boolean) {
         _autoReadAloud.value = on
-        // only an automatic read: its speak may still be waiting for the voice after the engine's Idle (for the reply it
-        // replaced) cleared _readingText, and a read the user started by hand is never touched
-        // speakText returns once speech has started, so a late Idle for the replaced reply can clear the text with the job
-        // already finished: the flag alone decides (at worst one redundant stop when nothing is playing) (#1936)
+        // Only a read this ViewModel started automatically: a read the user started by hand, or a recap started from
+        // another screen, is never touched. The flag is set by startReading and cleared when that read ends (its own
+        // Speaking then Idle, or a speak that never started), so it covers a speak still waiting for its voice and one
+        // that has started; the replaced reply's late Idle does not clear it (it needs this read's own Speaking first).
+        // At worst this is one redundant stop when nothing is playing (#1936).
         if (!on && readingIsAutomatic) stopReadAloud()
     }
 
