@@ -47,16 +47,19 @@ class EngineStreamingSourceGaplessTest {
         // race against the producer thread (Flow 15c0c90d: with an instant engine a two-sentence chapter fits the queue
         // and the producer can finish before the test thread reads the flag).
         val hold = CountDownLatch(1)
+        val reached = CountDownLatch(1)
         val src = EngineStreamingSource(
             sentences = listOf(Sentence(0, 0, 10, "One."), Sentence(1, 11, 20, "Two.")),
             startSentenceIndex = 0,
-            engine = GaplessFakeVoiceEngine(22050) { hold.await(10, TimeUnit.SECONDS); ByteArray(100) },
+            engine = GaplessFakeVoiceEngine(22050) { reached.countDown(); hold.await(10, TimeUnit.SECONDS); ByteArray(100) },
             speed = 1f,
             pitch = 1f,
             engineMutex = Mutex(),
         )
         try {
-            Thread.sleep(100) // the producer has had every chance to run ahead; it is parked in the engine
+            // wait until the producer is INSIDE the engine (parked on the latch): without this a starved producer would
+            // make the assertion below vacuous, true of a producer that has not started
+            assertTrue("the producer reached the engine", reached.await(10, TimeUnit.SECONDS))
             assertFalse(
                 "producedAllSentences must be false until the producer reaches end-of-list",
                 src.producedAllSentences,
