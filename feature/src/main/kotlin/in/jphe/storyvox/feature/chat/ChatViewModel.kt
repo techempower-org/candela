@@ -421,8 +421,15 @@ class ChatViewModel @Inject constructor(
         // "Stop" icon for the played-out turn.
         viewModelScope.launch {
             playback.recapPlayback.collect { state ->
-                // not while a speak is still waiting for its voice: that Idle is for the reply it replaced (#1936)
-                if (state == UiRecapPlaybackState.Idle && readJob?.isActive != true) _readingText.value = null
+                // An Idle ends THIS read only after this read's own Speaking was seen: the mirror can still deliver the
+                // stop-Idle of the reply being replaced after the new read's speak has returned (#1937 review). Not while a
+                // speak is still waiting for its voice either (#1936); the never-started case is decided from the outcome.
+                if (state == UiRecapPlaybackState.Speaking) {
+                    sawSpeaking = true
+                } else if (state == UiRecapPlaybackState.Idle && sawSpeaking && readJob?.isActive != true) {
+                    sawSpeaking = false
+                    _readingText.value = null
+                }
             }
         }
     }
@@ -476,10 +483,13 @@ class ChatViewModel @Inject constructor(
 
     /** True while the current read was started by auto read-back, false for one the user started. */
     private var readingIsAutomatic = false
+    /** True once the engine has reported Speaking since the current read started (see the Idle collector). */
+    private var sawSpeaking = false
 
     private fun startReading(identity: String, speech: String, automatic: Boolean = false) {
         if (speech.isBlank()) return
         readingIsAutomatic = automatic
+        sawSpeaking = false
         _readingText.value = identity
         readJob?.cancel()
         readJob = viewModelScope.launch {
