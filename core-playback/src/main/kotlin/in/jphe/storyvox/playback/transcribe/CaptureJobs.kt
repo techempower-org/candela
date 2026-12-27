@@ -27,13 +27,12 @@ internal class CaptureJobs(private val scope: CoroutineScope, private val body: 
     /** False when one is already running. */
     fun start(): Boolean {
         if (isRunning) return false
-        val previous = stopping
         job = scope.launch {
             // A stop's flush may still hold the microphone: bodies run one at a time, in start order (a Mutex queues
             // fairly and a waiter that is cancelled never holds it, so a start cancelled in the queue cannot let a later
             // one jump ahead). The wait is bounded: a flush that never ends must not block the next start for good.
-            previous?.join() /* MUTANT M1 */
-            body()
+            val locked = withTimeoutOrNull(MAX_START_WAIT_MS) { gate.lock(); true } ?: false
+            try { body() } finally { if (locked) gate.unlock() }
         }
         return true
     }
