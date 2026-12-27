@@ -3,7 +3,9 @@ package `in`.jphe.storyvox.playback.transcribe
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -107,8 +109,9 @@ class CaptureSessionTest {
         }
         advanceUntilIdle()
         job.cancel()
-        val finished = kotlinx.coroutines.withTimeoutOrNull(2_000) { job.join(); true }
-        assertEquals(true, finished)
+        advanceTimeBy(1_000)                             // well past the flush bound, in virtual time
+        runCurrent()
+        assertEquals(true, job.isCompleted)
     }
 
     @Test fun `stopping with nothing said emits nothing`() = runTest {
