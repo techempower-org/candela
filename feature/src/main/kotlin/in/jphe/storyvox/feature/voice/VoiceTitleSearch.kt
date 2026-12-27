@@ -1,10 +1,14 @@
 package `in`.jphe.storyvox.feature.voice
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.coroutineContext
 import java.util.concurrent.ConcurrentHashMap
 
 /** One hit the voice loop may speak: what to say (title, author, source) and what to play ([fictionId]). */
@@ -24,7 +28,11 @@ object VoiceTitleSearch {
 
     /** Keeps the first of each title+author (compared on the normalised text). internal for the tests. */
     internal fun dedupe(results: List<VoiceResult>): List<VoiceResult> =
-        results.distinctBy { VoiceCommandParser.normalise(it.title) + "|" + VoiceCommandParser.normalise(it.author) }
+        results.distinctBy {
+            val title = VoiceCommandParser.normalise(it.title)
+            // a title that reduces to nothing (another script) says nothing about identity: only the same row is a duplicate
+            if (title.isEmpty()) "id:" + it.fictionId else title + "|" + VoiceCommandParser.normalise(it.author)
+        }
 
     suspend fun search(
         query: String,
@@ -34,21 +42,26 @@ object VoiceTitleSearch {
         val q = VoiceCommandParser.normalise(query)
         if (q.isEmpty()) return emptyList()
         val done = ConcurrentHashMap<Int, List<VoiceResult>>()
-        coroutineScope {
-            val jobs = sources.mapIndexed { i, source ->
-                launch {
-                    // a source that throws or is offline contributes nothing; a cancellation is not swallowed
-                    val hits = try { source.search(query) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
-                    done[i] = hits
-                }
+        // The sources run in a scope of their own that this call never joins: a source that ignores cancellation (or is
+        // slow to honour it) is abandoned at the bound instead of holding the pass open, as a coroutineScope would
+        // (#1945 r2). Its thread, if it blocks one, is not freed by this; only the caller is. A late result is ignored.
+        val scope = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        val jobs = sources.mapIndexed { i, source ->
+            scope.launch {
+                // a source that throws or is offline contributes nothing; a cancellation is not swallowed. An Error
+                // (out of memory, a broken invariant) is deliberately not caught.
+                val hits = try { source.search(query) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                done[i] = hits
             }
-            withTimeoutOrNull(boundMs) { jobs.joinAll() }
-            jobs.forEach { it.cancel() }   // whatever has not come back by the bound is dropped
         }
-        // source order first (the Search screen's), so a duplicate is spoken from the first source that returned it
+        withTimeoutOrNull(boundMs) { jobs.joinAll() }
+        // source order first (the Search screen's), so a duplicate is spoken from the first source that returned it;
+        // read now, so nothing that arrives after the bound can change the answer
         val inOrder = sources.indices.flatMap { done[it].orEmpty() }
+        scope.cancel()   // whatever has not come back by the bound is dropped, without waiting for it to stop
         val distinct = dedupe(inOrder)
         // sortedByDescending is stable: equal ranks keep the order above
-        return distinct.sortedByDescending { VoiceTitles.rank(q, it.title) }.take(MAX_RESULTS)
+        // a hit whose title does not contain what was said is noise to the ear, so rank 0 is dropped (as choose() does)
+        return distinct.filter { VoiceTitles.rank(q, it.title) > 0 }.sortedByDescending { VoiceTitles.rank(q, it.title) }.take(MAX_RESULTS)
     }
 }
