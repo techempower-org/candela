@@ -40,7 +40,7 @@ object VoicePicks {
         val phrase = words.joinToString(" ")
         if (phrase in (if (es) ES_NONE else EN_NONE)) return VoicePick.None
         val n = (if (es) ES_NUMBERS else EN_NUMBERS)[phrase] ?: return VoicePick.Unknown
-        return if (n in 1..offered) VoicePick.Choose(n) else VoicePick.Unknown
+        return if (n in 1..3) VoicePick.Choose(n) else VoicePick.Unknown
     }
 }
 
