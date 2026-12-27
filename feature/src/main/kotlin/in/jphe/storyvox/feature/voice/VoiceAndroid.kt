@@ -25,6 +25,7 @@ import `in`.jphe.storyvox.playback.transcribe.RecognizedWordSource
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -175,7 +176,7 @@ class PlayerVoiceHands @Inject constructor(
             }
             VoiceCommand.ResumeLast -> {
                 // the last-played record (the same one Android Auto's "resume" uses); none yet = nothing to continue
-                val t = resolver.mostRecent()
+                val t = try { resolver.mostRecent() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { null }
                 if (t != null) playback.startListening(t.fictionId, t.chapterId, t.charOffset, autoPlay = true) else ok = false
             }
             VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> Unit   // answered, never performed

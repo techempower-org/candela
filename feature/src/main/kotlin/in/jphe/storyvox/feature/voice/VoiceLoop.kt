@@ -87,7 +87,8 @@ class VoiceLoop(
         var wasPlaying = false
         var leaveAlone = false
         suspend fun act(c: VoiceCommand, say: String) {
-            val ok = hands.perform(c)
+            // a hands that throws (a database error in a lookup) is a command that did not take effect, never the end of the pass
+            val ok = try { hands.perform(c) } catch (ce: CancellationException) { throw ce } catch (e: Exception) { false }
             // the narration is left alone only when the command took effect: a play that failed (a book with no chapters,
             // offline) must not leave the old narration paused with nothing playing (#1947 r1)
             if (ok && (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing || c is VoiceCommand.PlayTitle || c is VoiceCommand.PlayFeed || c is VoiceCommand.ResumeLast)) leaveAlone = true
