@@ -105,7 +105,7 @@ class VoiceLoop(
             val heard = ears.listenOnce()
             val titleQ = VoiceCommandParser.titleQuery(heard)
             val books = if (titleQ != null) hands.findBooks(titleQ) else emptyList()
-            if (titleQ != null && VoiceTitles.choose(titleQ, books) == TitleChoice.None) {
+            if (titleQ != null) {
                 // not in the library: search the switched-on sources, offer, take a pick, confirm, play (#1908 S2, P3)
                 val results = searchBounded(titleQ)
                 if (results.isEmpty()) { hands.speak(VoiceSearchDialogue.notFound(titleQ)); return }
