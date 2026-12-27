@@ -609,6 +609,26 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `switching auto read-back off does not stop a recap read started elsewhere after an automatic read ended`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Only reply.")), playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle()
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()                               // the automatic read plays (mirror: Speaking)
+        playback.recap.value = UiRecapPlaybackState.Idle // and ends naturally
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.readingText)
+
+        playback.recap.value = UiRecapPlaybackState.Speaking // a recap read starts from another screen, not this VM
+        advanceUntilIdle()
+        vm.setAutoReadAloud(false)
+
+        assertEquals(0, playback.stopped)
+    }
+
+    @Test
     fun `dismissError clears the banner`() = runTest(dispatcher) {
         val session = FakeSessionRepo(throwOnChat = LlmError.Transport(ProviderId.Claude, IllegalStateException("eof")))
         val (vm, _, _) = makeViewModel(session = session)
