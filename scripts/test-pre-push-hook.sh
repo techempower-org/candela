@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# .githooks/pre-push: the public push path calls the personal-data pass and refuses what it refuses.
+# Every push here goes from a fixture clone (core.hooksPath pointed at this repo's .githooks) to a LOCAL bare remote,
+# under a temp HOME; nothing reaches a real remote, a real config or the owner's contacts set.
+# Part A (a stand-in pass): a pass that is missing or not executable refuses, the default path is under HOME, a pass that
+#   exits non-zero refuses, a pass that exits 0 lets the push through and is handed git's arguments and ref lines.
+# Part B (the installed pass, end to end, under a fixture contacts set and allow list): a clean push goes through
+#   (negative control); a planted contact name, and a planted phone number, are each refused and the remote tip does not
+#   move; a missing contacts set refuses.
+set -uo pipefail
+R="$(cd "$(dirname "$0")/.." && pwd)"; H="$R/.githooks/pre-push"
+pass=0; fail=0
+ok()  { echo "PASS: $*"; pass=$((pass + 1)); }
+bad() { echo "FAIL: $*"; fail=$((fail + 1)); }
+T=$(mktemp -d "${XDG_RUNTIME_DIR:-$HOME/.cache}/test-pre-push-hook.XXXXXX") || { echo "FAIL: mktemp"; exit 1; }
+trap 'rm -rf -- "$T"' EXIT
+# The installed pass is found BEFORE HOME moves to the fixture (override: PD_PREPUSH_UNDER_TEST).
+REAL_PP=${PD_PREPUSH_UNDER_TEST:-$HOME/.claude/scripts/pd-prepush}
+export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+unset PD_PREPUSH PD_SCAN PD_SCAN_CONTACTS PD_SCAN_ALLOW PD_PREPUSH_MODE_FILE
+mkdir -p "$HOME"
+git config --global user.name "Fixture Author"
+git config --global user.email "fixture@example.com"
+git config --global init.defaultBranch main
+
+[ -x "$H" ] && ok "the hook is executable" || bad "the hook is not executable"
+
+mk() {
+  rm -rf -- "$T/remote.git" "$T/w"
+  git init -q --bare "$T/remote.git" && git init -q "$T/w" \
+    && git -C "$T/w" config core.hooksPath "$R/.githooks" && git -C "$T/w" remote add origin "$T/remote.git"
+}
+put() { printf '%s\n' "$2" > "$T/w/$1" && git -C "$T/w" add -- "$1" && git -C "$T/w" commit -qm "add $1"; }
+push() { git -C "$T/w" push -q origin HEAD:refs/heads/main > "$T/out" 2>&1; }
+tip() { git -C "$T/remote.git" rev-parse -q --verify refs/heads/main || echo none; }
+
+# --- Part A: a stand-in pass ---
+cat > "$T/stub" <<'STUB'
+#!/usr/bin/env bash
+{ echo "args:$#:$1:$2"; cat; } > "$STUB_LOG"
+exit "${STUB_RC:-0}"
+STUB
+chmod +x "$T/stub"
+export STUB_LOG="$T/stub.log"
+
+mk; put a.txt "hello"
+PD_PREPUSH="$T/nonexistent" push; r=$?
+{ [ "$r" != 0 ] && [ "$(tip)" = none ] && grep -q "not installed" "$T/out"; } \
+  && ok "a missing pass refuses the push" || bad "a missing pass: rc $r, tip $(tip)"
+push; r=$?
+{ [ "$r" != 0 ] && [ "$(tip)" = none ] && grep -q "$T/home/.claude/scripts/pd-prepush" "$T/out"; } \
+  && ok "unset PD_PREPUSH looks under HOME and refuses when it is not there" || bad "default path: rc $r, tip $(tip)"
+cp "$T/stub" "$T/stub-nox"; chmod -x "$T/stub-nox"
+PD_PREPUSH="$T/stub-nox" push; r=$?
+# The hook's own refusal, not a later exec failure ("Permission denied", rc 126): both stop the push, so only the message
+# tells the executable check from an existence check (perturb M7).
+{ [ "$r" != 0 ] && [ "$(tip)" = none ] && grep -q "not installed" "$T/out" && ! grep -q "Permission denied" "$T/out"; } \
+  && ok "a pass that is not executable is refused by the hook itself" || bad "non-executable pass: rc $r: $(tail -n 2 "$T/out" | tr '\n' '|')"
+STUB_RC=1 PD_PREPUSH="$T/stub" push; r=$?
+{ [ "$r" != 0 ] && [ "$(tip)" = none ]; } && ok "a pass that exits 1 refuses the push" || bad "pass rc 1: push rc $r, tip $(tip)"
+rm -f "$STUB_LOG"
+STUB_RC=0 PD_PREPUSH="$T/stub" push; r=$?
+head=$(git -C "$T/w" rev-parse HEAD)
+{ [ "$r" = 0 ] && [ "$(tip)" = "$head" ]; } && ok "a pass that exits 0 lets the push through" || bad "pass rc 0: push rc $r"
+{ grep -qx "args:2:origin:$T/remote.git" "$STUB_LOG" && grep -q "^HEAD $head refs/heads/main 0\{40\}$" "$STUB_LOG"; } \
+  && ok "the pass gets git's remote name, URL and ref line" || bad "the pass got: $(tr '\n' '|' < "$STUB_LOG" 2>/dev/null)"
+
+# --- Part B: the installed pass, end to end ---
+if [ ! -x "$REAL_PP" ] || [ ! -x "$(dirname "$REAL_PP")/pd-scan" ]; then
+  bad "the installed pass is missing ($REAL_PP and pd-scan beside it): part B cannot run"
+else
+  SCAN="$(dirname "$REAL_PP")/pd-scan"
+  mkdir -p "$T/fx"
+  # A made-up contact: the fixture contacts set holds only its hash.
+  printf '%s\n' "Zebulon Quartzfield" | "$SCAN" --hash-names > "$T/fx/contacts.sha256"
+  printf '@example.com\tfixture author\n' > "$T/fx/allow.txt"
+  # Block mode, named outright: a pass that reads a per-host mode file only refuses where that file says "block".
+  printf 'block\n' > "$T/fx/mode"
+  export PD_PREPUSH="$REAL_PP" PD_SCAN_CONTACTS="$T/fx/contacts.sha256" PD_SCAN_ALLOW="$T/fx/allow.txt" PD_PREPUSH_MODE_FILE="$T/fx/mode"
+
+  mk; put notes.txt "release notes: nothing personal here"
+  push; r=$?
+  { [ "$r" = 0 ] && [ "$(tip)" = "$(git -C "$T/w" rev-parse HEAD)" ]; } \
+    && ok "negative control: a clean push goes through" || bad "clean push refused (rc $r): $(tail -n 3 "$T/out" | tr '\n' '|')"
+  before=$(tip)
+
+  put people.txt "met Zebulon Quartzfield about the release"
+  push; r=$?
+  { [ "$r" != 0 ] && [ "$(tip)" = "$before" ] && grep -q "contact-name" "$T/out"; } \
+    && ok "a planted contact name is refused and the remote does not move" || bad "planted name: rc $r, tip moved? $(tip)"
+  git -C "$T/w" reset -q --hard HEAD~1
+
+  # The number is built at run time so this file holds no phone-shaped text of its own.
+  put call.txt "call back on 415-$((800 + 67))-$((5000 + 309))"
+  push; r=$?
+  { [ "$r" != 0 ] && [ "$(tip)" = "$before" ] && grep -q "phone" "$T/out"; } \
+    && ok "a planted phone number is refused" || bad "planted phone: rc $r"
+  git -C "$T/w" reset -q --hard HEAD~1
+
+  put more.txt "another clean line"
+  PD_SCAN_CONTACTS="$T/fx/missing.sha256" push; r=$?
+  { [ "$r" != 0 ] && [ "$(tip)" = "$before" ]; } \
+    && ok "a missing contacts set refuses (no contacts, no push)" || bad "missing contacts set: rc $r"
+fi
+
+echo "test-pre-push-hook: $pass passed, $fail failed"
+[ "$fail" = 0 ]
