@@ -31,7 +31,7 @@ object VoiceTitleSearch {
         results.distinctBy {
             val title = VoiceCommandParser.normalise(it.title)
             // a title that reduces to nothing (another script) says nothing about identity: only the same row is a duplicate
-            if (title.isEmpty()) "id:" + it.fictionId else title + "|" + VoiceCommandParser.normalise(it.author)
+            title + "|" + VoiceCommandParser.normalise(it.author) /* MUTANT B */
         }
 
     suspend fun search(
