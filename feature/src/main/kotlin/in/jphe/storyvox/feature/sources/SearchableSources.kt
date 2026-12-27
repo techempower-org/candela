@@ -4,9 +4,10 @@ import `in`.jphe.storyvox.data.source.plugin.SourcePluginDescriptor
 
 /**
  * Which sources a spoken or typed search may ask: the ones the user has switched on (an explicit
- * `sourcePluginsEnabled[id]` wins, else the plugin's `defaultEnabled`, the same projection the Browse screen uses) that
- * implement search. One definition for the chat tool and the voice loop (#1908), so voice never queries a source the
- * screen would not.
+ * `sourcePluginsEnabled[id]` wins, else the plugin's `defaultEnabled`) that implement search. One definition for the
+ * chat tool and the voice loop (#1908). The Browse screen adds fallbacks of its own (a Notion token, Google Drive), so
+ * this set is a subset of the screen's: voice never asks a source the screen would not, the reverse is not promised.
+ * Results keep the registry's order, whatever order a caller later sorts them into.
  */
 object SearchableSources {
     /** "Switched on": an explicit setting wins, else the plugin's default. The one definition of the half that every
