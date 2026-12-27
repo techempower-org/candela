@@ -59,6 +59,26 @@ class VoiceSpeechTest {
         assertEquals(1L, currentTime)
     }
 
+    @Test fun `the ceiling counts from when the speech has started, not from when the wait began`() = runTest {
+        val states = MutableStateFlow(UiRecapPlaybackState.Idle)
+        VoiceSpeech.speakAndAwait(states, ceiling) {
+            delay(ceiling + 1_000)                       // cold start: engine bind and voice load take longer than the ceiling
+            states.value = UiRecapPlaybackState.Speaking
+            launch { delay(900); states.value = UiRecapPlaybackState.Idle }
+            true
+        }
+        assertEquals(ceiling + 1_900, currentTime)
+    }
+
+    @Test fun `speakAndAwait ends on the Idle that follows this utterance's Speaking`() = runTest {
+        val states = MutableStateFlow(UiRecapPlaybackState.Idle)
+        VoiceSpeech.speakAndAwait(states, ceiling) {
+            launch { delay(1); states.value = UiRecapPlaybackState.Speaking; delay(899); states.value = UiRecapPlaybackState.Idle }
+            true
+        }
+        assertEquals(900L, currentTime)
+    }
+
     @Test fun `speakAndAwait does not wait when the speech did not start`() = runTest {
         val states = MutableStateFlow(UiRecapPlaybackState.Idle)
         VoiceSpeech.speakAndAwait(states, ceiling) { false }
