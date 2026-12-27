@@ -130,6 +130,9 @@ object VoiceCommandParser {
             "cancel sleep", "cancel timer", "no sleep timer", "stop sleep timer" -> return VoiceCommand.CancelSleep
             "help", "what can i say" -> return VoiceCommand.Help
             "read last note", "read latest note", "play last note", "play latest note" -> return VoiceCommand.ReadLastNote
+            // normalise drops my / the / a / to: "continue where I left off" stays whole, "play my last book" is "play last book"
+            "where i left off", "continue where i left off", "resume where i left off", "pick up where i left off", "play where i left off",
+            "continue last book", "resume last book", "play last book", "continue listening" -> return VoiceCommand.ResumeLast
         }
         Regex("^(?:skip|go) (?:forward|ahead) (.+?)(?: seconds?)?$").matchEntire(t)?.let { m -> number(m.groupValues[1])?.let { return VoiceCommand.Seek(it) } }
         Regex("^(?:skip|go|rewind) (?:back|backward|backwards)(?: (.+?))?(?: seconds?)?$").matchEntire(t)?.let { m ->
@@ -202,6 +205,7 @@ object VoiceCommandParser {
             "velocidad normal" -> return VoiceCommand.SetSpeed(1f)
             "que se reproduce", "que suena", "que es esto", "que estoy escuchando" -> return VoiceCommand.NowPlaying
             "ayuda", "que puedo decir" -> return VoiceCommand.Help
+            "donde lo deje", "continua donde lo deje", "sigue donde lo deje", "reanuda donde lo deje" -> return VoiceCommand.ResumeLast
         }
         Regex("^(?:adelanta|avanza) (.+?)(?: segundos?)?$").matchEntire(t)?.let { m -> esNumber(m.groupValues[1])?.let { return VoiceCommand.Seek(it) } }
         Regex("^(?:retrocede|rebobina|atrasa)(?: (.+?))?(?: segundos?)?$").matchEntire(t)?.let { m ->
@@ -231,7 +235,9 @@ object VoiceDialogue {
     /** Turn one heard phrase into a reply. A null [heard] is silence. */
     fun hear(heard: String?, facts: VoicePlayerFacts): VoiceTurn {
         if (heard.isNullOrBlank()) return VoiceTurn.Say("I did not hear anything.")
-        val cmd = VoiceCommandParser.parse(heard) ?: return VoiceTurn.Say(DIDNT_UNDERSTAND)
+        val parsed = VoiceCommandParser.parse(heard) ?: return VoiceTurn.Say(DIDNT_UNDERSTAND)
+        // with nothing loaded, "play", "resume" and "continue" mean the last-played book (there is no loaded book to play)
+        val cmd = if (parsed == VoiceCommand.Play && facts.fictionTitle.isNullOrBlank()) VoiceCommand.ResumeLast else parsed
         return when (cmd) {
             VoiceCommand.NowPlaying -> VoiceTurn.Say(nowPlaying(facts))
             VoiceCommand.Help -> VoiceTurn.Say(HELP)
@@ -243,6 +249,7 @@ object VoiceDialogue {
     fun failed(c: VoiceCommand): String = when (c) {
         VoiceCommand.PlayFeed -> "Your feed is empty."
         is VoiceCommand.PlayTitle -> "Sorry, I could not play ${c.title}."
+        VoiceCommand.ResumeLast -> "I could not find anything to continue."
         else -> FAILED
     }
     /** Slice 3: the reply to "play <query>" given the library's books. */
@@ -301,7 +308,7 @@ object VoiceDialogue {
         VoiceCommand.StopBriefing -> "Stop the briefing. Say yes."
         VoiceCommand.PlayFeed -> "Play your feed. Say yes."
         is VoiceCommand.PlayTitle -> "Play ${c.title}. Say yes."
-        VoiceCommand.ResumeLast -> ""   // STUB (red first)
+        VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> error("a question is never confirmed")
     }
 
@@ -320,7 +327,7 @@ object VoiceDialogue {
         VoiceCommand.StopBriefing -> "Briefing stopped."
         VoiceCommand.PlayFeed -> "Playing your feed."
         is VoiceCommand.PlayTitle -> "Playing ${c.title}."
-        VoiceCommand.ResumeLast -> ""   // STUB (red first)
+        VoiceCommand.ResumeLast -> "Continuing where you left off."
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> ""
     }
 
