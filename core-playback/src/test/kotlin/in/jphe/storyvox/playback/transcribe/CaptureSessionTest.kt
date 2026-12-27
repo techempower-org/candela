@@ -97,7 +97,7 @@ class CaptureSessionTest {
         assertEquals(listOf("sleep", "in", "twenty", "go", "now", "please"), emitted)
     }
 
-    @Test fun `run's cancel flush is bounded: a stalled subscriber cannot keep the capture job alive`() = runTest {
+    @Test fun `the cancel flush of run is bounded, so a stalled subscriber cannot keep the capture job alive`() = runTest {
         val stream = FakeStream()
         val never = kotlinx.coroutines.CompletableDeferred<Unit>()
         var reachedTail = false
@@ -118,7 +118,7 @@ class CaptureSessionTest {
         assertEquals("and the stalled emit did not keep the job alive", true, job.isCompleted)
     }
 
-    @Test fun `run's cancel flush survives the cancellation: an emit that suspends still records the tail`() = runTest {
+    @Test fun `the cancel flush of run survives the cancellation, so an emit that suspends still records the tail`() = runTest {
         val stream = FakeStream()
         val s = CaptureSession(stream, SilenceGate(rmsThreshold = 0.1f, silenceToCloseMs = 1_000L), { clock }) { words, _ ->
             kotlinx.coroutines.yield()                   // a real subscriber suspends; without NonCancellable the cancel ends it here
