@@ -6,7 +6,9 @@ plugins {
 
 android {
     namespace = "in.jphe.storyvox.source.calendar"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }   // 37.1: compose 1.13 needs it; targetSdk and minSdk are unchanged
+    }
 
     defaultConfig {
         minSdk = 26

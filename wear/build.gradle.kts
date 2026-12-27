@@ -35,7 +35,9 @@ android {
     // This mirrors :app, which kept namespace `in.jphe.storyvox` while its
     // applicationId became `org.techempower.candela`.
     namespace = "in.jphe.storyvox.wear"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }   // 37.1: compose 1.13 needs it; targetSdk and minSdk are unchanged
+    }
 
     defaultConfig {
         // #1403 — install identity rebranded to match the phone app
