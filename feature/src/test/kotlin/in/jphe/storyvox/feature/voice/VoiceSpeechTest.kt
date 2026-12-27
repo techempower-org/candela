@@ -33,11 +33,36 @@ class VoiceSpeechTest {
         assertEquals(1_500L, currentTime)
     }
 
-    @Test fun `already Speaking when it starts waiting, it ends on the next Idle`() = runTest {
-        val states = MutableStateFlow(UiRecapPlaybackState.Speaking)
-        launch { delay(700); states.value = UiRecapPlaybackState.Idle }
+    @Test fun `a Speaking that was current before this utterance is stale, so it needs Idle then Speaking then Idle`() = runTest {
+        val states = MutableStateFlow(UiRecapPlaybackState.Speaking) // the replaced speech
+        launch {
+            delay(10); states.value = UiRecapPlaybackState.Idle      // stopRecapPipeline for the replaced speech
+            delay(10); states.value = UiRecapPlaybackState.Speaking  // this utterance starts
+            delay(880); states.value = UiRecapPlaybackState.Idle
+        }
         VoiceSpeech.awaitEnd(states, ceiling)
-        assertEquals(700L, currentTime)
+        assertEquals(900L, currentTime)
+    }
+
+    @Test fun `a stale Speaking with no later Idle falls back to the ceiling`() = runTest {
+        val states = MutableStateFlow(UiRecapPlaybackState.Speaking)
+        VoiceSpeech.awaitEnd(states, ceiling)
+        assertEquals(ceiling, currentTime)
+    }
+
+    @Test fun `speakAndAwait subscribes before it speaks, so an Idle that follows at once is seen`() = runTest {
+        val states = MutableStateFlow(UiRecapPlaybackState.Idle)
+        VoiceSpeech.speakAndAwait(states, ceiling) {
+            states.value = UiRecapPlaybackState.Speaking; delay(1); states.value = UiRecapPlaybackState.Idle
+            true
+        }
+        assertEquals(1L, currentTime)
+    }
+
+    @Test fun `speakAndAwait does not wait when the speech did not start`() = runTest {
+        val states = MutableStateFlow(UiRecapPlaybackState.Idle)
+        VoiceSpeech.speakAndAwait(states, ceiling) { false }
+        assertEquals(0L, currentTime)
     }
 
     @Test fun `an utterance whose Speaking is never seen falls back to the ceiling`() = runTest {

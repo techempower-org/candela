@@ -28,4 +28,7 @@ internal object VoiceSpeech {
             }
         }
     }
+
+    // STUB (red proof)
+    suspend fun speakAndAwait(states: Flow<UiRecapPlaybackState>, ceilingMs: Long, speak: suspend () -> Boolean) { speak() }
 }
