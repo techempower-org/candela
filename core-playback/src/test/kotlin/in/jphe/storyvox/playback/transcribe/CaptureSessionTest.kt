@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import kotlin.coroutines.coroutineContext
 
 /** #1920 item 2: the last word of a command must not be dropped when capture stops. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -105,7 +106,9 @@ class CaptureSessionTest {
             if (words.contains("twenty")) { reachedTail = true; never.await() } // the tail's emit suspends forever
             emitted += words
         }
-        val job = launch {
+        // its own scope: a capture stuck in an unbounded flush must fail the row, not hang the test's cleanup
+        val scope = kotlinx.coroutines.CoroutineScope(coroutineContext + kotlinx.coroutines.SupervisorJob())
+        val job = scope.launch {
             var first = true
             s.run { buf -> if (first) { first = false; stream.text = "sleep in twenty"; loud.copyInto(buf); loud.size } else awaitCancellation() }
         }
