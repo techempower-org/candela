@@ -25,6 +25,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -60,6 +63,7 @@ class MicWordsEars @Inject constructor(
         const val FIRST_WORD_MS = 6_000L
         const val GAP_MS = 2_000L
         const val MAX_MS = 15_000L
+        const val DRAIN_MS = 50L          // lets the collector take what the flush emitted
         const val PREPARE_MS = 300_000L   // 45 MB in five minutes is about 150 kB/s
     }
 }
@@ -199,8 +203,13 @@ internal suspend fun listenOnceFrom(
             if (n > 0 && t - lastWordAt > MicWordsEars.GAP_MS) break
         }
     } finally {
-        mic.stop() // STUB (red proof): does not wait for the flushed tail
-        collector.cancel()
+        // stop capture and wait (bounded) for its held-back last word, let the collector take it, then stop collecting
+        withContext(NonCancellable) {
+            mic.stopAndFlush()
+            yield()
+            delay(MicWordsEars.DRAIN_MS)
+            collector.cancel()
+        }
     }
     return synchronized(words) { words.joinToString(" ") }.ifBlank { null }
 }

@@ -27,6 +27,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -95,9 +97,22 @@ class MicCaptureProcessor @Inject constructor(
         job = scope.launch { runCapture(model) }
     }
 
+    /** The capture job a stop has cancelled and that may still be flushing its tail ([stopAndFlush] waits for it). */
+    @Volatile
+    private var stopping: Job? = null
+
     override fun stop() {
-        job?.cancel()
+        val j = job
         job = null
+        stopping = j
+        j?.cancel()
+    }
+
+    /** [stop], then wait (bounded) for the capture loop to flush its held-back tail and end (#1920 item 2). */
+    override suspend fun stopAndFlush() {
+        val j = job ?: stopping
+        stop()
+        withTimeoutOrNull(CaptureSession.FLUSH_MS * 2) { j?.join() }
     }
 
     /** Release the capture scope entirely; the instance can't be reused after. */

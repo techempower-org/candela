@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 
 /**
  * Issue #1368 — the stateful bridge that ties the live word stream to the
@@ -101,12 +102,21 @@ class VoicePacedScrollController @Inject constructor(
         }
     }
 
-    /** End the session: stop capture and the word collection. Idempotent. */
+    /**
+     * End the session: stop capture and the word collection. Idempotent. Capture is stopped FIRST and given a moment
+     * to flush its held-back last word, and only then is the collector cancelled, so that word still reaches the
+     * aligner (#1920 item 2).
+     */
     fun stop() {
-        job?.cancel()
+        val collector = job
         job = null
-        wordSource.stop()
         _listening.value = false
         _wristLines.value = WristLines.EMPTY
+        wordSource.stop() // capture ends now; its held-back tail is flushed while the collector below is still listening
+        scope.launch {
+            wordSource.stopAndFlush()
+            yield()
+            collector?.cancel()
+        }
     }
 }

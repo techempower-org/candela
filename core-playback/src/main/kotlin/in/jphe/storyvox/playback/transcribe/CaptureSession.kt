@@ -3,6 +3,7 @@ package `in`.jphe.storyvox.playback.transcribe
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.coroutineContext
 
 /** What the capture loop needs of a streaming recogniser (sherpa's OnlineRecognizer + stream in production). */
@@ -74,12 +75,16 @@ internal class CaptureSession(
                 onFrame(frame, n)
             }
         } finally {
-            withContext(NonCancellable) { runCatching { finish() } }
+            // bounded: a subscriber that stalls must not keep the mic open (the caller is waiting in stopAndFlush)
+            withContext(NonCancellable) { runCatching { withTimeoutOrNull(FLUSH_MS) { finish() } } }
         }
     }
 
     internal companion object {
         const val SAMPLE_RATE = 16_000
         const val FRAME_SAMPLES = 1_600
+
+        /** The most a stop waits for the held-back tail to be emitted. */
+        const val FLUSH_MS = 400L
     }
 }
