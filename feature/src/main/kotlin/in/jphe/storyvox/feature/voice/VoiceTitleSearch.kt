@@ -38,6 +38,7 @@ object VoiceTitleSearch {
         query: String,
         sources: List<VoiceSearchSource>,
         boundMs: Long = BOUND_MS,
+        sourceDispatcher: kotlinx.coroutines.CoroutineDispatcher? = null,   // STUB (red first): not used yet
     ): List<VoiceResult> {
         val q = VoiceCommandParser.normalise(query)
         if (q.isEmpty()) return emptyList()

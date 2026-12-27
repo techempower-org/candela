@@ -36,6 +36,8 @@ interface VoiceHands {
     suspend fun lastNote(): VoiceNote? = null
     /** Library books that might match a spoken title; none by default. */
     suspend fun findBooks(query: String): List<VoiceBook> = emptyList()
+    /** Results for a title that is not in the library, from the sources the user has switched on; none by default. */
+    suspend fun searchTitle(query: String): List<VoiceResult> = emptyList()
     /** Pause narration so the mic does not hear the book and the reply is not talked over; true if it was playing. */
     suspend fun pauseNarration(): Boolean
     suspend fun resumeNarration()
@@ -47,7 +49,11 @@ interface VoiceHands {
  * Narration resumes afterwards unless the user's own command was Play, Pause or a briefing change. Pure logic over
  * two seams, so it runs in a JVM test; the phone wires them to the recogniser and the player.
  */
-class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
+class VoiceLoop(
+    private val ears: VoiceEars,
+    private val hands: VoiceHands,
+    private val onSourceError: (Throwable) -> Unit = {},   // STUB (red first): not used yet
+) {
     /** A preparation that throws is a failed one, said as such; a cancel stays a cancel. */
     private suspend fun quietly(step: suspend () -> Boolean): Boolean = try {
         step()
