@@ -77,7 +77,7 @@ class VoiceLoop(
         } ?: emptyList()
     } catch (ce: CancellationException) {
         throw ce
-    } catch (e: java.io.IOException) {
+    } catch (e: Exception) {
         emptyList()
     }
 
