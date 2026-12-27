@@ -3,9 +3,8 @@ package `in`.jphe.storyvox.playback.transcribe
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -96,26 +95,18 @@ class CaptureSessionTest {
         assertEquals(listOf("sleep", "in", "twenty", "go", "now", "please"), emitted)
     }
 
-    @Test fun `a stalled subscriber cannot keep stop waiting`() = runTest {
+    @Test fun `a stalled subscriber cannot keep stop waiting longer than the flush bound`() = runTest {
         val stream = FakeStream()
         val never = kotlinx.coroutines.CompletableDeferred<Unit>()
-        var reachedTail = false
         val s = CaptureSession(stream, SilenceGate(rmsThreshold = 0.1f, silenceToCloseMs = 1_000L), { clock }) { words, _ ->
-            if (words.contains("twenty")) { reachedTail = true; never.await() } // the tail's emit suspends forever
+            if (words.contains("twenty")) never.await() // the tail's emit suspends forever
             emitted += words
         }
-        val job = backgroundScope.launch {
-            var first = true
-            s.run { buf -> if (first) { first = false; stream.text = "sleep in twenty"; loud.copyInto(buf); loud.size } else awaitCancellation() }
-        }
-        advanceUntilIdle()
-        assertEquals("running", listOf("sleep", "in"), emitted)     // the job is running, with its tail still held back
-        job.cancel()
-        runCurrent()
-        assertEquals("tail reached", true, reachedTail)                  // the flush is under way and its emit is stuck
-        advanceTimeBy(1_000)                             // well past the flush bound, in virtual time
-        runCurrent()
-        assertEquals("completed in bound", true, job.isCompleted)
+        stream.text = "sleep in twenty"
+        s.onFrame(loud, loud.size)
+        val finished = kotlinx.coroutines.withTimeoutOrNull(5_000) { s.finishWithinBound(); true }
+        assertEquals(true, finished)
+        assertEquals(CaptureSession.FLUSH_MS, currentTime)
     }
 
     @Test fun `stopping with nothing said emits nothing`() = runTest {

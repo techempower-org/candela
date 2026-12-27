@@ -56,6 +56,11 @@ internal class CaptureSession(
         if (feeding) flushTail()
     }
 
+    /** [finish] for at most [FLUSH_MS]: a subscriber whose emit stalls must not keep the caller waiting. */
+    suspend fun finishWithinBound() {
+        withTimeoutOrNull(FLUSH_MS) { finish() }
+    }
+
     private suspend fun flushTail() {
         feeding = false
         emit(extractor.flush(stream.text()), stream.confidence())
@@ -76,7 +81,7 @@ internal class CaptureSession(
             }
         } finally {
             // bounded: a subscriber that stalls must not keep the mic open (the caller is waiting in stopAndFlush)
-            withContext(NonCancellable) { runCatching { withTimeoutOrNull(FLUSH_MS) { finish() } } }
+            withContext(NonCancellable) { runCatching { finishWithinBound() } }
         }
     }
 
