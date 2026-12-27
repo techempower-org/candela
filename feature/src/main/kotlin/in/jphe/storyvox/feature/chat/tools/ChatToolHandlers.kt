@@ -12,6 +12,7 @@ import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
 import `in`.jphe.storyvox.feature.api.FictionRepositoryUi
 import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
 import `in`.jphe.storyvox.feature.api.SettingsRepositoryUi
+import `in`.jphe.storyvox.feature.sources.SearchableSources
 import `in`.jphe.storyvox.llm.tools.StoryvoxToolSpecs
 import `in`.jphe.storyvox.llm.tools.ToolHandler
 import `in`.jphe.storyvox.llm.tools.ToolRegistry
@@ -220,7 +221,7 @@ class ChatToolHandlers(
         val limit = (args["limit"]?.jsonPrimitive?.intOrNull ?: StoryvoxToolSpecs.SEARCH_LIMIT_DEFAULT)
             .coerceIn(1, StoryvoxToolSpecs.SEARCH_LIMIT_MAX)
 
-        val searchable = enabledDescriptors().filter { it.supportsSearch }
+        val searchable = SearchableSources.filter(sourceRegistry.descriptors, enabledMap())
         if (searchable.isEmpty()) {
             return ToolResult.Error(
                 "No searchable sources are enabled right now — turn some " +
@@ -317,12 +318,14 @@ class ChatToolHandlers(
      *  else the plugin's `defaultEnabled`. Settings read failures
      *  degrade to "defaults only" rather than throwing. */
     private suspend fun enabledDescriptors(): List<SourcePluginDescriptor> {
-        val enabledMap = runCatching { settingsRepo.settings.first().sourcePluginsEnabled }
-            .getOrDefault(emptyMap())
+        val enabledMap = enabledMap()
         return sourceRegistry.descriptors.filter { d ->
             enabledMap[d.id] ?: d.defaultEnabled
         }
     }
+
+    private suspend fun enabledMap(): Map<String, Boolean> =
+        runCatching { settingsRepo.settings.first().sourcePluginsEnabled }.getOrDefault(emptyMap())
 
     /** True when [needle] names this source by id or display name
      *  (case-insensitive) — the two handles the model is likely to use. */

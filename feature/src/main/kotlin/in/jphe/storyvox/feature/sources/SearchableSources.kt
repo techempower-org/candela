@@ -10,7 +10,7 @@ import `in`.jphe.storyvox.data.source.plugin.SourcePluginDescriptor
  */
 object SearchableSources {
     fun isSearchable(id: String, defaultEnabled: Boolean, supportsSearch: Boolean, enabled: Map<String, Boolean>): Boolean =
-        false // STUB: red first
+        supportsSearch && (enabled[id] ?: defaultEnabled)
 
     fun filter(descriptors: List<SourcePluginDescriptor>, enabled: Map<String, Boolean>): List<SourcePluginDescriptor> =
         descriptors.filter { isSearchable(it.id, it.defaultEnabled, it.supportsSearch, enabled) }
