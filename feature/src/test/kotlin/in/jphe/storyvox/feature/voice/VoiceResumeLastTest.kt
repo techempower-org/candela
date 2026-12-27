@@ -75,6 +75,27 @@ class VoiceResumeLastTest {
         assertEquals("resumeNarr", h.log.last())
     }
 
+    @Test fun `plain play with nothing loaded and a no starts nothing and gives the narration back`() = runTest {
+        // something other than the loaded book may be playing (a briefing): the pass paused it, a no must put it back
+        val playing = Hands(nothingLoaded, playing = true)
+        VoiceLoop(Ears("play", "no"), playing).runOnce()
+        assertEquals(
+            listOf("pauseNarr", "say:Continue where you left off. Say yes.", "say:${VoiceDialogue.CANCELLED}", "resumeNarr"),
+            playing.log,
+        )
+        // nothing was playing: nothing to give back, and still nothing started
+        val quiet = Hands(nothingLoaded, playing = false)
+        VoiceLoop(Ears("play", "no"), quiet).runOnce()
+        assertEquals(listOf("pauseNarr", "say:Continue where you left off. Say yes.", "say:${VoiceDialogue.CANCELLED}"), quiet.log)
+        // silence and noise are a no too
+        for (reply in listOf(null, "banana")) {
+            val h = Hands(nothingLoaded, playing = true)
+            VoiceLoop(Ears("play", reply), h).runOnce()
+            assertTrue(reply.toString(), h.log.none { it.startsWith("do:") })
+            assertEquals("resumeNarr", h.log.last())
+        }
+    }
+
     @Test fun `a resume that worked leaves the old narration alone, one that could not gives it back`() = runTest {
         val ok = Hands(loaded, playing = true)
         VoiceLoop(Ears("continue where I left off", "yes"), ok).runOnce()
