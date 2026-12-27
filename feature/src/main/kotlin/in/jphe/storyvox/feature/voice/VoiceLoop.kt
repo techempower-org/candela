@@ -120,7 +120,7 @@ class VoiceLoop(
                     results[pick.number - 1].also { hands.speak(VoiceSearchDialogue.pickConfirm(it)) }
                 }
                 val cmd = VoiceCommand.PlayTitle(chosen.fictionId, chosen.title)
-                when (val answer = VoiceDialogue.confirm("yes", cmd)) {
+                when (val answer = VoiceDialogue.confirm(ears.listenOnce(), cmd)) {
                     is VoiceTurn.Do -> act(answer.command, answer.text)
                     is VoiceTurn.Say -> hands.speak(answer.text)
                     is VoiceTurn.Confirm -> error("a confirmation is never confirmed again")
