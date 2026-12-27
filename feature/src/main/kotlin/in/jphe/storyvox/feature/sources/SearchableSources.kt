@@ -10,8 +10,8 @@ import `in`.jphe.storyvox.data.source.plugin.SourcePluginDescriptor
  * Results keep the registry's order, whatever order a caller later sorts them into.
  */
 object SearchableSources {
-    /** "Switched on": an explicit setting wins, else the plugin's default. The one definition of the half that every
-     *  caller (the Browse projection, the chat tool, voice) shares. */
+    /** "Switched on": an explicit setting wins, else the plugin's default. The one definition the chat tool and voice
+     *  share; the Browse screen still keeps its own copy (#1946). */
     fun isEnabled(id: String, defaultEnabled: Boolean, enabled: Map<String, Boolean>): Boolean = enabled[id] ?: defaultEnabled
 
     fun isSearchable(id: String, defaultEnabled: Boolean, supportsSearch: Boolean, enabled: Map<String, Boolean>): Boolean =

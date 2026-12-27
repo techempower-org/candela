@@ -40,9 +40,10 @@ import kotlinx.serialization.json.jsonPrimitive
  * targeting the wrong book on a search-shaped prompt.
  *
  * Issue #1227 — `search_sources` / `get_book_details` reach the source
- * backends through [sourceRegistry], honoring the same enabled-set
- * projection the Browse screen uses (`sourcePluginsEnabled[id]` with a
- * `defaultEnabled` fallback). Auth-gated or unreachable sources are
+ * backends through [sourceRegistry], asking only the sources the user has
+ * switched on ([SearchableSources.enabledOnly]: `sourcePluginsEnabled[id]`
+ * with a `defaultEnabled` fallback; a subset of what the Browse screen
+ * shows, which adds fallbacks of its own). Auth-gated or unreachable sources are
  * skipped so one signed-out backend never sinks the whole search.
  */
 class ChatToolHandlers(
@@ -313,8 +314,8 @@ class ChatToolHandlers(
 
     // ── Source helpers ─────────────────────────────────────────────
 
-    /** The enabled subset of registered sources, mirroring the Browse
-     *  screen's projection: an explicit `sourcePluginsEnabled[id]` wins,
+    /** The enabled subset of registered sources, by the shared rule in
+     *  [SearchableSources.enabledOnly]: an explicit `sourcePluginsEnabled[id]` wins,
      *  else the plugin's `defaultEnabled`. Settings read failures
      *  degrade to "defaults only" rather than throwing. */
     private suspend fun enabledDescriptors(): List<SourcePluginDescriptor> {
