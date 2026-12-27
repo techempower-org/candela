@@ -16,21 +16,19 @@ import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OnlineModelConfig
 import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
+import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -79,11 +77,13 @@ class MicCaptureProcessor @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    @Volatile
-    private var job: Job? = null
+    /** One capture at a time; a restart right after a stop waits for the old capture's flush to end. */
+    private var capture: CaptureJobs? = null
+    private var captureModel: AsrModel? = null
 
     override fun start() {
-        if (job?.isActive == true) return
+        val c = capture
+        if (c?.isRunning == true) return
         if (!hasRecordPermission()) {
             Log.i(TAG, "voice-paced: RECORD_AUDIO not granted — staying silent")
             return
@@ -93,12 +93,17 @@ class MicCaptureProcessor @Inject constructor(
             Log.i(TAG, "voice-paced: ASR model not downloaded — staying silent")
             return
         }
-        job = scope.launch { runCapture(model) }
+        captureModel = model
+        (c ?: CaptureJobs(scope) { runCapture(captureModel ?: return@CaptureJobs) }.also { capture = it }).start()
     }
 
     override fun stop() {
-        job?.cancel()
-        job = null
+        capture?.stop()
+    }
+
+    /** [stop], then wait (bounded) for the capture loop to flush its held-back tail and end (#1920 item 2). */
+    override suspend fun stopAndFlush() {
+        capture?.stopAndFlush(CaptureSession.FLUSH_MS * 2)
     }
 
     /** Release the capture scope entirely; the instance can't be reused after. */
@@ -134,38 +139,16 @@ class MicCaptureProcessor @Inject constructor(
             record.release(); stream.release(); recognizer.release(); return
         }
 
-        val frame = ShortArray(FRAME_SAMPLES)
-        val gate = SilenceGate()
-        val extractor = AsrWordExtractor()
-        var feeding = false
+        val session = CaptureSession(
+            stream = SherpaAsrStream(recognizer, stream),
+            gate = SilenceGate(),
+            now = SystemClock::elapsedRealtime,
+            emit = ::emitWords,
+        )
         try {
             record.startRecording()
-            while (coroutineContext.isActive) {
-                val n = record.read(frame, 0, frame.size)
-                if (n <= 0) continue
-                val open = gate.update(AsrAudio.rms(frame, n), SystemClock.elapsedRealtime())
-                if (open) {
-                    feeding = true
-                    stream.acceptWaveform(AsrAudio.toFloatPcm(frame, n), SAMPLE_RATE)
-                    while (recognizer.isReady(stream)) recognizer.decode(stream)
-                    val result = recognizer.getResult(stream)
-                    val confidence = asrConfidence(result.ysProbs)
-                    if (recognizer.isEndpoint(stream)) {
-                        emitWords(extractor.flush(result.text), confidence)
-                        recognizer.reset(stream)
-                    } else {
-                        emitWords(extractor.newWords(result.text), confidence)
-                    }
-                } else if (feeding) {
-                    // Just crossed into a long pause: finalize the in-flight
-                    // utterance so its held-back tail word still reaches the
-                    // aligner, then idle (no decoding) until voice returns.
-                    feeding = false
-                    val result = recognizer.getResult(stream)
-                    emitWords(extractor.flush(result.text), asrConfidence(result.ysProbs))
-                    recognizer.reset(stream)
-                }
-            }
+            // run() flushes the held-back tail when this is cancelled (stop), before the recogniser is released (#1920)
+            session.run { frame -> record.read(frame, 0, frame.size) }
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
@@ -176,6 +159,16 @@ class MicCaptureProcessor @Inject constructor(
             runCatching { stream.release() }
             runCatching { recognizer.release() }
         }
+    }
+
+    /** [AsrStream] over sherpa's recogniser and its stream. */
+    private class SherpaAsrStream(private val recognizer: OnlineRecognizer, private val stream: OnlineStream) : AsrStream {
+        override fun accept(pcm: FloatArray, sampleRate: Int) = stream.acceptWaveform(pcm, sampleRate)
+        override fun decodeReady() { while (recognizer.isReady(stream)) recognizer.decode(stream) }
+        override fun text(): String = recognizer.getResult(stream).text
+        override fun confidence(): Float = asrConfidence(recognizer.getResult(stream).ysProbs)
+        override fun isEndpoint(): Boolean = recognizer.isEndpoint(stream)
+        override fun reset() = recognizer.reset(stream)
     }
 
     private suspend fun emitWords(words: List<String>, confidence: Float) {
