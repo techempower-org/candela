@@ -81,7 +81,7 @@ internal class CaptureSession(
             }
         } finally {
             // bounded: a subscriber that stalls must not keep the mic open (the caller is waiting in stopAndFlush)
-            withContext(NonCancellable) { runCatching { finishWithinBound() } }
+            runCatching { finishWithinBound() } /* MUTANT B: no NonCancellable */
         }
     }
 
