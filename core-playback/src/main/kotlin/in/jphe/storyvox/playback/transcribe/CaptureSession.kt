@@ -58,7 +58,7 @@ internal class CaptureSession(
 
     /** [finish] for at most [FLUSH_MS]: a subscriber whose emit stalls must not keep the caller waiting. */
     suspend fun finishWithinBound() {
-        withTimeoutOrNull(FLUSH_MS) { finish() }
+        finish() // MUTANT 3: unbounded
     }
 
     private suspend fun flushTail() {
