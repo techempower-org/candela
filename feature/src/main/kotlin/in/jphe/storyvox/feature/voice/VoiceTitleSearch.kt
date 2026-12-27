@@ -45,20 +45,26 @@ object VoiceTitleSearch {
         // The sources run in a scope of their own that this call never joins: a source that ignores cancellation (or is
         // slow to honour it) is abandoned at the bound instead of holding the pass open, as a coroutineScope would
         // (#1945 r2). Its thread, if it blocks one, is not freed by this; only the caller is. A late result is ignored.
+        // Because the scope is not the caller's child, the caller's own cancellation does not reach it: the finally
+        // below does (#1945 r3). An Error thrown by a source (out of memory, a broken invariant) is deliberately not
+        // caught here and, with no handler in this scope, goes to the thread's uncaught-exception handler (on Android
+        // that ends the process), not to the caller; the handler is the caller's wiring (P3), not this function's.
         val scope = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
-        val jobs = sources.mapIndexed { i, source ->
-            scope.launch {
-                // a source that throws or is offline contributes nothing; a cancellation is not swallowed. An Error
-                // (out of memory, a broken invariant) is deliberately not caught.
-                val hits = try { source.search(query) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
-                done[i] = hits
+        val inOrder = try {
+            val jobs = sources.mapIndexed { i, source ->
+                scope.launch {
+                    // a source that throws or is offline contributes nothing; a cancellation is not swallowed
+                    val hits = try { source.search(query) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                    done[i] = hits
+                }
             }
+            withTimeoutOrNull(boundMs) { jobs.joinAll() }
+            // source order first (the Search screen's), so a duplicate is spoken from the first source that returned
+            // it; read now, so nothing that arrives after the bound can change the answer
+            sources.indices.flatMap { done[it].orEmpty() }
+        } finally {
+            scope.cancel()   // whatever has not come back by the bound, or the caller's cancellation: dropped, without waiting
         }
-        withTimeoutOrNull(boundMs) { jobs.joinAll() }
-        // source order first (the Search screen's), so a duplicate is spoken from the first source that returned it;
-        // read now, so nothing that arrives after the bound can change the answer
-        val inOrder = sources.indices.flatMap { done[it].orEmpty() }
-        scope.cancel()   // whatever has not come back by the bound is dropped, without waiting for it to stop
         val distinct = dedupe(inOrder)
         // sortedByDescending is stable: equal ranks keep the order above
         // a hit whose title does not contain what was said is noise to the ear, so rank 0 is dropped (as choose() does)
