@@ -46,10 +46,10 @@ class VoiceResumeLastTest {
         assertEquals("I could not find anything to continue.", VoiceDialogue.failed(VoiceCommand.ResumeLast))
     }
 
-    private class Hands(val f: VoicePlayerFacts, val playing: Boolean = false, val performOk: Boolean = true) : VoiceHands {
+    private class Hands(val f: VoicePlayerFacts, val playing: Boolean = false, val performOk: Boolean = true, val throwOnPerform: Boolean = false) : VoiceHands {
         val log = mutableListOf<String>()
         override suspend fun facts() = f
-        override suspend fun perform(command: VoiceCommand): Boolean { log += "do:$command"; return performOk }
+        override suspend fun perform(command: VoiceCommand): Boolean { log += "do:$command"; if (throwOnPerform) throw IllegalStateException("the last-played lookup failed"); return performOk }
         override suspend fun pauseNarration(): Boolean { log += "pauseNarr"; return playing }
         override suspend fun resumeNarration() { log += "resumeNarr" }
         override suspend fun speak(text: String) { log += "say:$text" }
@@ -93,6 +93,21 @@ class VoiceResumeLastTest {
             VoiceLoop(Ears("play", reply), h).runOnce()
             assertTrue(reply.toString(), h.log.none { it.startsWith("do:") })
             assertEquals("resumeNarr", h.log.last())
+        }
+    }
+
+    @Test fun `a hands that throws while resuming is the same as nothing to continue`() = runTest {
+        // the last-played lookup can throw (a database error): the pass must say so and give the narration back, never end by the throw
+        val h = Hands(nothingLoaded, playing = true, throwOnPerform = true)
+        VoiceLoop(Ears("continue where I left off", "yes"), h).runOnce()
+        assertEquals("say:I could not find anything to continue.", h.log[h.log.size - 2])
+        assertEquals("resumeNarr", h.log.last())
+    }
+
+    @Test fun `start, go and keep going with nothing loaded mean the last book too`() {
+        for (w in listOf("start", "go", "keep going")) {
+            assertEquals(w, VoiceTurn.Confirm("Continue where you left off. Say yes.", VoiceCommand.ResumeLast), VoiceDialogue.hear(w, nothingLoaded))
+            assertEquals(w, VoiceTurn.Confirm("Play. Say yes.", VoiceCommand.Play), VoiceDialogue.hear(w, loaded))
         }
     }
 
