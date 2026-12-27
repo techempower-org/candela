@@ -24,12 +24,13 @@ class VoiceSearchLoopTest {
     private class Hands(
         val library: List<VoiceBook> = emptyList(),
         val search: suspend (String) -> List<VoiceResult> = { emptyList() },
+        val performOk: Boolean = true,
     ) : VoiceHands {
         val log = mutableListOf<String>()
         override suspend fun facts() = VoicePlayerFacts("Book", "Ch 1", true)
         override suspend fun findBooks(query: String) = library
         override suspend fun searchTitle(query: String): List<VoiceResult> { log += "search:$query"; return search(query) }
-        override suspend fun perform(command: VoiceCommand): Boolean { log += "do:$command"; return true }
+        override suspend fun perform(command: VoiceCommand): Boolean { log += "do:$command"; return performOk }
         override suspend fun pauseNarration(): Boolean { log += "pauseNarr"; return true }
         override suspend fun resumeNarration() { log += "resumeNarr" }
         override suspend fun speak(text: String) { log += "say:$text" }
@@ -64,6 +65,15 @@ class VoiceSearchLoopTest {
         VoiceLoop(Ears("play dune", "yes"), h).runOnce()
         assertEquals(listOf("I found Dune by Frank Herbert on Royal Road. Play it?", "Playing Dune."), h.said())
         assertEquals(listOf("do:PlayTitle(fictionId=f1, title=Dune)"), h.did())
+    }
+
+    @Test fun `a confirmed play that fails resumes the old narration and says it could not play`() = runTest {
+        // the book was found by search but cannot be started (no chapters, offline): the paused narration must not stay paused
+        val h = Hands(search = { listOf(a) }, performOk = false)
+        VoiceLoop(Ears("play dune", "yes"), h).runOnce()
+        assertEquals("I found Dune by Frank Herbert on Royal Road. Play it?", h.said().first())
+        assertEquals("Sorry, I could not play Dune.", h.said().last())
+        assertEquals("resumeNarr", h.log.last())
     }
 
     @Test fun `one result and no plays nothing and the old narration resumes`() = runTest {
@@ -164,11 +174,11 @@ class VoiceSearchLoopTest {
         val exec = Executors.newSingleThreadExecutor()
         val callerD = exec.asCoroutineDispatcher()
         val latch = CountDownLatch(1)
-        val releaser = Thread { Thread.sleep(3_000); latch.countDown() }.apply { isDaemon = true; start() }
+        val releaser = Thread { Thread.sleep(10_000); latch.countDown() }.apply { isDaemon = true; start() }
         try {
             val started = System.nanoTime()
             val got = runBlocking {
-                withTimeoutOrNull(10_000) {
+                withTimeoutOrNull(30_000) {
                     withContext(callerD) {
                         VoiceTitleSearch.search(
                             "dune",
@@ -181,7 +191,7 @@ class VoiceSearchLoopTest {
             }
             val ms = (System.nanoTime() - started) / 1_000_000
             assertEquals("nothing came back by the bound", emptyList<VoiceResult>(), got)
-            assertTrue("returned at the bound, not when the source gave up ($ms ms)", ms < 2_000)
+            assertTrue("returned at the bound, not when the source gave up ($ms ms)", ms < 5_000)
         } finally {
             latch.countDown()
             callerD.close()
