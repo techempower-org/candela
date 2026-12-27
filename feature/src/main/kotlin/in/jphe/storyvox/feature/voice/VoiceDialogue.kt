@@ -45,13 +45,18 @@ sealed interface TitleChoice {
 }
 
 object VoiceTitles {
+    /** 3 exact, 2 prefix, 1 contains, 0 none, on text already normalised by [VoiceCommandParser.normalise] (the query) and a raw title. */
+    fun rank(normalisedQuery: String, title: String): Int {
+        val t = VoiceCommandParser.normalise(title)
+        return when { t == normalisedQuery -> 3; t.startsWith(normalisedQuery) -> 2; t.contains(normalisedQuery) -> 1; else -> 0 }
+    }
+
     /** Ranks like AutoPlaybackResolver.bestTitleMatch (exact 3, prefix 2, contains 1) on normalised text; the top rank alone counts. */
     fun choose(query: String, books: List<VoiceBook>): TitleChoice {
         val q = VoiceCommandParser.normalise(query)
         if (q.isEmpty()) return TitleChoice.None
         val ranked = books.map { b ->
-            val t = VoiceCommandParser.normalise(b.title)
-            b to when { t == q -> 3; t.startsWith(q) -> 2; t.contains(q) -> 1; else -> 0 }
+            b to rank(q, b.title)
         }.filter { it.second > 0 }
         if (ranked.isEmpty()) return TitleChoice.None
         val top = ranked.maxOf { it.second }
