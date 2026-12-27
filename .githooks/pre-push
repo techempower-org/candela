@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# The public repo's push path: every push from a clone that opted in (git config core.hooksPath .githooks) runs the
+# personal-data shape pass (pd-prepush, from the owner's config tree) over what is being pushed: added lines, commit
+# names, addresses and messages. A hit refuses the push. So does a scanner that is not installed on this host, or one
+# that cannot read its inputs: no scanner, no push.
+set -u
+P=${PD_PREPUSH:-$HOME/.claude/scripts/pd-prepush}
+if [ ! -x "$P" ]; then
+  echo "pre-push: the personal-data pass ($P) is not installed on this host; refusing the push" >&2
+  exit 1
+fi
+exec "$P" "$@"
