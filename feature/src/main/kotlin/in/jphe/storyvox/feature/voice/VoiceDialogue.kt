@@ -237,7 +237,7 @@ object VoiceDialogue {
         if (heard.isNullOrBlank()) return VoiceTurn.Say("I did not hear anything.")
         val parsed = VoiceCommandParser.parse(heard) ?: return VoiceTurn.Say(DIDNT_UNDERSTAND)
         // with nothing loaded, "play", "resume" and "continue" mean the last-played book (there is no loaded book to play)
-        val cmd = if (parsed == VoiceCommand.Play && facts.fictionTitle.isNullOrBlank()) VoiceCommand.ResumeLast else parsed
+        val cmd = if (false && facts.fictionTitle.isNullOrBlank()) VoiceCommand.ResumeLast else parsed
         return when (cmd) {
             VoiceCommand.NowPlaying -> VoiceTurn.Say(nowPlaying(facts))
             VoiceCommand.Help -> VoiceTurn.Say(HELP)
