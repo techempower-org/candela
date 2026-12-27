@@ -210,7 +210,7 @@ internal suspend fun listenOnceFrom(
             mic.stopAndFlush()
             // the source says when it has emitted its last word (RecognizedWord.END); the wait is only a bound for a
             // source that never does
-            /* MUTANT B: does not wait for the end marker */
+            withTimeoutOrNull(MicWordsEars.DRAIN_MS) { ended.await() }
             collector.cancel()
         }
     }
