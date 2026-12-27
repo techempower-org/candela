@@ -1,0 +1,60 @@
+package `in`.jphe.storyvox.playback.transcribe
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import kotlin.coroutines.coroutineContext
+
+/** #1920 item 2: a restart right after a stop must not start a second capture while the old one still flushes. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class CaptureJobsTest {
+    private val log = mutableListOf<String>()
+
+    private fun jobs(scope: CoroutineScope): CaptureJobs {
+        var n = 0
+        return CaptureJobs(scope) {
+            val me = ++n
+            log += "start$me"
+            try { awaitCancellation() } finally {
+                withContext(NonCancellable) { delay(100); log += "end$me" } // the flush takes a moment
+            }
+        }
+    }
+
+    @Test fun `a quick restart waits for the old capture to end before the new one begins`() = runTest {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val c = jobs(scope)
+        c.start(); advanceUntilIdle()
+        c.stop(); c.start()
+        advanceUntilIdle()
+        assertEquals(listOf("start1", "end1", "start2"), log)
+        scope.cancel()
+    }
+
+    @Test fun `start while one is running does nothing`() = runTest {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val c = jobs(scope)
+        assertEquals(true, c.start()); advanceUntilIdle()
+        assertEquals(false, c.start()); advanceUntilIdle()
+        assertEquals(listOf("start1"), log)
+        scope.cancel()
+    }
+
+    @Test fun `stopAndFlush returns once the old capture has ended`() = runTest {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val c = jobs(scope)
+        c.start(); advanceUntilIdle()
+        c.stopAndFlush(boundMs = 800)
+        assertEquals(listOf("start1", "end1"), log)
+        scope.cancel()
+    }
+}

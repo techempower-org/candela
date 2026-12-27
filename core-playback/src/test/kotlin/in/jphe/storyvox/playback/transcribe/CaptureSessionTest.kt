@@ -4,7 +4,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -95,18 +97,41 @@ class CaptureSessionTest {
         assertEquals(listOf("sleep", "in", "twenty", "go", "now", "please"), emitted)
     }
 
-    @Test fun `a stalled subscriber cannot keep stop waiting longer than the flush bound`() = runTest {
+    @Test fun `run's cancel flush is bounded: a stalled subscriber cannot keep the capture job alive`() = runTest {
         val stream = FakeStream()
         val never = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var reachedTail = false
         val s = CaptureSession(stream, SilenceGate(rmsThreshold = 0.1f, silenceToCloseMs = 1_000L), { clock }) { words, _ ->
-            if (words.contains("twenty")) never.await() // the tail's emit suspends forever
+            if (words.contains("twenty")) { reachedTail = true; never.await() } // the tail's emit suspends forever
             emitted += words
         }
-        stream.text = "sleep in twenty"
-        s.onFrame(loud, loud.size)
-        val finished = kotlinx.coroutines.withTimeoutOrNull(5_000) { s.finishWithinBound(); true }
-        assertEquals(true, finished)
-        assertEquals(CaptureSession.FLUSH_MS, currentTime)
+        val job = launch {
+            var first = true
+            s.run { buf -> if (first) { first = false; stream.text = "sleep in twenty"; loud.copyInto(buf); loud.size } else awaitCancellation() }
+        }
+        advanceUntilIdle()
+        assertEquals("the capture is running with its tail held back", listOf("sleep", "in"), emitted)
+        job.cancel()
+        advanceTimeBy(CaptureSession.FLUSH_MS + 100)
+        runCurrent()
+        assertEquals("the flush was under way", true, reachedTail)
+        assertEquals("and the stalled emit did not keep the job alive", true, job.isCompleted)
+    }
+
+    @Test fun `run's cancel flush survives the cancellation: an emit that suspends still records the tail`() = runTest {
+        val stream = FakeStream()
+        val s = CaptureSession(stream, SilenceGate(rmsThreshold = 0.1f, silenceToCloseMs = 1_000L), { clock }) { words, _ ->
+            kotlinx.coroutines.yield()                   // a real subscriber suspends; without NonCancellable the cancel ends it here
+            emitted += words
+        }
+        val job = launch {
+            var first = true
+            s.run { buf -> if (first) { first = false; stream.text = "sleep in twenty"; loud.copyInto(buf); loud.size } else awaitCancellation() }
+        }
+        advanceUntilIdle()
+        job.cancel()
+        advanceUntilIdle()
+        assertEquals(listOf("sleep", "in", "twenty"), emitted)
     }
 
     @Test fun `stopping with nothing said emits nothing`() = runTest {
