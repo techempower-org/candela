@@ -14,6 +14,7 @@ import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
 import `in`.jphe.storyvox.feature.api.SettingsRepositoryUi
 import `in`.jphe.storyvox.feature.api.UiChatGrounding
 import `in`.jphe.storyvox.feature.api.UiRecapPlaybackState
+import `in`.jphe.storyvox.feature.api.UiSpeakOutcome
 import `in`.jphe.storyvox.feature.chat.memory.CrossFictionMemoryBlock
 import `in`.jphe.storyvox.feature.chat.memory.FictionMemoryExtractor
 import `in`.jphe.storyvox.feature.chat.tools.ChatToolHandlers
@@ -482,13 +483,12 @@ class ChatViewModel @Inject constructor(
         _readingText.value = identity
         readJob?.cancel()
         readJob = viewModelScope.launch {
-            playback.speakText(speech)
-            // speakText returns once speech has started. If it never did (the utterance was dropped, e.g. no engine
-            // bound) or it already played out, the engine's Idle was held back while this job waited and a state flow
-            // does not repeat it, so drop the identity here or the bubble shows Stop for nothing (#1937 review)
-            if (_readingText.value == identity && playback.recapPlayback.first() != UiRecapPlaybackState.Speaking) {
-                _readingText.value = null
-            }
+            val outcome = playback.speakTextForOutcome(speech)
+            // Decide from the start result, never from the state mirror: the controller forwards the engine's state
+            // through a separate collector, so it can still show Idle for speech that has started. If speech never
+            // started (no voice, no engine, cancelled) the Idle that would clear the identity was held back and a state
+            // flow does not repeat it, so drop the identity here or the bubble shows Stop for nothing (#1937 review)
+            if (outcome != UiSpeakOutcome.Started && _readingText.value == identity) _readingText.value = null
         }
     }
 
