@@ -428,6 +428,7 @@ class ChatViewModel @Inject constructor(
                     sawSpeaking = true
                 } else if (state == UiRecapPlaybackState.Idle && sawSpeaking && readJob?.isActive != true) {
                     sawSpeaking = false
+                    readingIsAutomatic = false // this read is over: it owns nothing a later switch-off may stop
                     _readingText.value = null
                 }
             }
@@ -498,7 +499,10 @@ class ChatViewModel @Inject constructor(
             // through a separate collector, so it can still show Idle for speech that has started. If speech never
             // started (no voice, no engine, cancelled) the Idle that would clear the identity was held back and a state
             // flow does not repeat it, so drop the identity here or the bubble shows Stop for nothing (#1937 review)
-            if (outcome != UiSpeakOutcome.Started && _readingText.value == identity) _readingText.value = null
+            if (outcome != UiSpeakOutcome.Started && _readingText.value == identity) {
+                readingIsAutomatic = false
+                _readingText.value = null
+            }
         }
     }
 
