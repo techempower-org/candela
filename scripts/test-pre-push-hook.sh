@@ -17,7 +17,7 @@ T=$(mktemp -d "${XDG_RUNTIME_DIR:-$HOME/.cache}/test-pre-push-hook.XXXXXX") || {
 trap 'rm -rf -- "$T"' EXIT
 # The installed pass is found BEFORE HOME moves to the fixture (override: PD_PREPUSH_UNDER_TEST); it is only read.
 REAL_PP=${PD_PREPUSH_UNDER_TEST:-$HOME/.claude/scripts/pd-prepush}
-export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" GIT_CONFIG_GLOBAL="$T/home/.gitconfig" GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
 unset PD_PREPUSH PD_SCAN PD_SCAN_CONTACTS PD_SCAN_ALLOW PD_PREPUSH_MODE_FILE
 mkdir -p "$HOME"
 git config --global user.name "Fixture Author"

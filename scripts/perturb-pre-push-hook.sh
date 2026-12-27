@@ -4,6 +4,7 @@
 # A mutant whose text is not found is NOT APPLIED and tests nothing: it is reported as such, never as red.
 set -uo pipefail
 R="$(cd "$(dirname "$0")/.." && pwd)"
+mkdir -p "${XDG_RUNTIME_DIR:-$HOME/.cache}" || { echo "FAIL: base dir"; exit 1; }
 T=$(mktemp -d "${XDG_RUNTIME_DIR:-$HOME/.cache}/perturb-pre-push-hook.XXXXXX") || exit 1
 trap 'rm -rf -- "$T"' EXIT
 red=0; total=0; problems=0
