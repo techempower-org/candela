@@ -36,7 +36,7 @@ object VoicePicks {
             .split(' ').filter { it.isNotEmpty() && it !in (if (es) ES_NOISE else EN_NOISE) }.toMutableList()
         if (words.isEmpty()) return VoicePick.None
         val tail = if (es) "uno" else "one"
-        if (words.size > 1 && words.last() == tail) words.removeAt(words.lastIndex)
+        
         val phrase = words.joinToString(" ")
         if (phrase in (if (es) ES_NONE else EN_NONE)) return VoicePick.None
         val n = (if (es) ES_NUMBERS else EN_NUMBERS)[phrase] ?: return VoicePick.Unknown
