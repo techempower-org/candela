@@ -30,6 +30,8 @@ sealed interface VoiceCommand {
     data object ReadLastNote : VoiceCommand
     /** Slice 4: play the For-you feed from its top. */
     data object PlayFeed : VoiceCommand
+    /** #1908: continue the last-played book where it was left (a book that is not loaded). */
+    data object ResumeLast : VoiceCommand
     /** Slice 3: play a library book picked by title. */
     data class PlayTitle(val fictionId: String, val title: String) : VoiceCommand
 }
@@ -299,6 +301,7 @@ object VoiceDialogue {
         VoiceCommand.StopBriefing -> "Stop the briefing. Say yes."
         VoiceCommand.PlayFeed -> "Play your feed. Say yes."
         is VoiceCommand.PlayTitle -> "Play ${c.title}. Say yes."
+        VoiceCommand.ResumeLast -> ""   // STUB (red first)
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> error("a question is never confirmed")
     }
 
@@ -317,6 +320,7 @@ object VoiceDialogue {
         VoiceCommand.StopBriefing -> "Briefing stopped."
         VoiceCommand.PlayFeed -> "Playing your feed."
         is VoiceCommand.PlayTitle -> "Playing ${c.title}."
+        VoiceCommand.ResumeLast -> ""   // STUB (red first)
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> ""
     }
 

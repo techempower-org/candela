@@ -173,6 +173,7 @@ class PlayerVoiceHands @Inject constructor(
                 if (t == null) { runCatching { fictions.refreshDetail(command.fictionId) }; t = resolver.targetForBook(command.fictionId) }
                 if (t != null) playback.startListening(t.fictionId, t.chapterId, t.charOffset, autoPlay = true) else ok = false
             }
+            VoiceCommand.ResumeLast -> ok = false   // STUB (red first)
             VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> Unit   // answered, never performed
         }
         return ok
