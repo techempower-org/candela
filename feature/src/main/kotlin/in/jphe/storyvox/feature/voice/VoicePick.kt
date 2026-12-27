@@ -51,7 +51,7 @@ object VoiceSearchDialogue {
     fun notFound(query: String): String = "I could not find $query."
 
     private fun line(r: VoiceResult): String {
-        val by = r.author.trim().takeIf { it.isNotEmpty() }?.let { " by $it" } ?: ""
+        val by = " by ${r.author}"
         return "${r.title}$by on ${r.sourceName}"
     }
 
