@@ -10,6 +10,12 @@ import kotlinx.coroutines.withTimeoutOrNull
  * The start/stop bookkeeping of a capture: one [body] at a time. A stop cancels the running body, which may still be
  * flushing its tail; a start right after it waits for that old body to end before the new one begins, so two captures
  * never share the microphone (#1920 item 2).
+ *
+ * How the order is kept: bodies run inside one fair [Mutex], so they begin in start order, and a start that is cancelled
+ * while it queues (a quick stop) never holds the lock and cannot let a later one jump ahead. The wait is bounded by
+ * [MAX_START_WAIT_MS] (see there for what going ahead then means). [stop] returns the body it cancelled and a caller
+ * that wants the flush waits on that handle: the controller launches its wait UNDISPATCHED so the stop happens before
+ * any later start can run.
  */
 internal class CaptureJobs(private val scope: CoroutineScope, private val body: suspend () -> Unit) {
     private val gate = Mutex()
