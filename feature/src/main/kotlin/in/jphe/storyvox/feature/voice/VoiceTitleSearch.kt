@@ -50,7 +50,7 @@ object VoiceTitleSearch {
         // caught here and, with no handler in this scope, goes to the thread's uncaught-exception handler (on Android
         // that ends the process), not to the caller; the handler is the caller's wiring (P3), not this function's.
         val scope = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
-        val inOrder = run {
+        val inOrder = try {
             val jobs = sources.mapIndexed { i, source ->
                 scope.launch {
                     // a source that throws or is offline contributes nothing; a cancellation is not swallowed
@@ -62,8 +62,8 @@ object VoiceTitleSearch {
             // source order first (the Search screen's), so a duplicate is spoken from the first source that returned
             // it; read now, so nothing that arrives after the bound can change the answer
             sources.indices.flatMap { done[it].orEmpty() }
-        }.also {
-            scope.cancel() /* MUTANT F: no finally */   // whatever has not come back by the bound, or the caller's cancellation: dropped, without waiting
+        } finally {
+            scope.cancel()   // whatever has not come back by the bound, or the caller's cancellation: dropped, without waiting
         }
         val distinct = dedupe(inOrder)
         // sortedByDescending is stable: equal ranks keep the order above
