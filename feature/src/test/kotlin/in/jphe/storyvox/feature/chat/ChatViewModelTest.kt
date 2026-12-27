@@ -542,6 +542,31 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a waiting reply whose speech never starts does not leave its Stop control behind`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val session = FakeSessionRepo(tokens = listOf("First reply."))
+        val (vm, _, _) = makeViewModel(session = session, playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle()
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()                               // reply A is read (the fake reports Speaking)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        playback.speakGate = gate                        // B's voice is still loading
+        playback.speakNoSpeech = true                    // and B will be dropped: no speech, no Speaking
+        session.tokens = listOf("Second reply.")
+        vm.send("two")
+        advanceUntilIdle()
+        playback.recap.value = UiRecapPlaybackState.Idle // the Idle for A is held back while B waits
+        advanceUntilIdle()
+
+        gate.complete(Unit)                              // B's speakText returns with no speech
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.readingText)
+    }
+
+    @Test
     fun `dismissError clears the banner`() = runTest(dispatcher) {
         val session = FakeSessionRepo(throwOnChat = LlmError.Transport(ProviderId.Claude, IllegalStateException("eof")))
         val (vm, _, _) = makeViewModel(session = session)
@@ -1091,7 +1116,11 @@ private class FakePlayback(initial: UiPlaybackState) : PlaybackControllerUi {
     override suspend fun speakText(text: String) {
         spoken += text; log += "speak:$text"
         speakGate?.let { it.await(); log += "done:$text" }
+        // the real engine reports Speaking once an utterance has started; a dropped one (engine unavailable) never does
+        if (!speakNoSpeech) recap.value = UiRecapPlaybackState.Speaking
     }
+    /** When true, speakText returns without any speech, like a dropped utterance (no engine bound). */
+    var speakNoSpeech: Boolean = false
     override fun stopSpeaking() { stopped++ }
     override fun bookmarkHere() = Unit
     override fun clearBookmark() = Unit
