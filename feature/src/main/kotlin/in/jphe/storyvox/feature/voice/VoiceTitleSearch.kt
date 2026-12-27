@@ -22,6 +22,10 @@ object VoiceTitleSearch {
     const val BOUND_MS = 8_000L
     const val MAX_RESULTS = 3
 
+    /** Keeps the first of each title+author (compared on the normalised text). internal for the tests. */
+    internal fun dedupe(results: List<VoiceResult>): List<VoiceResult> =
+        results.distinctBy { VoiceCommandParser.normalise(it.title) + "|" + VoiceCommandParser.normalise(it.author) }
+
     suspend fun search(
         query: String,
         sources: List<VoiceSearchSource>,
@@ -43,7 +47,7 @@ object VoiceTitleSearch {
         }
         // source order first (the Search screen's), so a duplicate is spoken from the first source that returned it
         val inOrder = sources.indices.flatMap { done[it].orEmpty() }
-        val distinct = inOrder.distinctBy { VoiceCommandParser.normalise(it.title) + "|" + VoiceCommandParser.normalise(it.author) }
+        val distinct = dedupe(inOrder)
         // sortedByDescending is stable: equal ranks keep the order above
         return distinct.sortedByDescending { VoiceTitles.rank(q, it.title) }.take(MAX_RESULTS)
     }

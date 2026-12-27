@@ -1,6 +1,8 @@
 package `in`.jphe.storyvox.feature.voice
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
@@ -62,5 +64,29 @@ class VoiceTitleSearchTest {
         val s = VoiceSearchSource("A") { asked++; listOf(r("1", "X")) }
         assertEquals(emptyList<VoiceResult>(), VoiceTitleSearch.search("  ", listOf(s)))
         assertEquals(0, asked)
+    }
+
+    @Test fun `a source that ignores cancellation cannot hold the pass past the bound`() = runTest {
+        // r2: coroutineScope joins its children, so a source that keeps running after it is cancelled held search() open
+        val stubborn = VoiceSearchSource("B") {
+            withContext(NonCancellable) { delay(20_000) }
+            listOf(r("2", "X Two", "Bob"))
+        }
+        val got = VoiceTitleSearch.search("x", listOf(src("A", r("1", "X"), after = 1_000), stubborn))
+        assertEquals(listOf("1"), got.map { it.fictionId })
+        assertEquals(VoiceTitleSearch.BOUND_MS, currentTime)
+    }
+
+    @Test fun `two different titles that reduce to nothing are not merged by the dedupe`() {
+        // the normaliser keeps a-z, 0-9 only, so a title in another script reduces to an empty string
+        val a = r("1", "\u9F8D\u306E\u7269\u8A9E", "Ann")
+        val b = r("2", "\u661F\u306E\u65C5", "Ann")
+        assertEquals(listOf("1", "2"), VoiceTitleSearch.dedupe(listOf(a, b)).map { it.fictionId })
+        assertEquals(listOf("1"), VoiceTitleSearch.dedupe(listOf(a, a)).map { it.fictionId })   // the same row twice is still one
+    }
+
+    @Test fun `a hit whose title does not contain what was said is not offered`() = runTest {
+        val a = src("A", r("1", "Mother of Learning"), r("2", "Something Else Entirely"))
+        assertEquals(listOf("1"), VoiceTitleSearch.search("learning", listOf(a)).map { it.fictionId })
     }
 }
