@@ -22,14 +22,14 @@ class VoiceSpeechTest {
     @Test fun `it returns when the engine goes Speaking then Idle, before the ceiling`() = runTest {
         val states = MutableStateFlow(UiRecapPlaybackState.Idle)
         launch { delay(100); states.value = UiRecapPlaybackState.Speaking; delay(900); states.value = UiRecapPlaybackState.Idle }
-        VoiceSpeech.awaitEnd(states, ceiling)
+        VoiceSpeech.speakAndAwait(states, ceiling) { true }
         assertEquals(1_000L, currentTime)
     }
 
     @Test fun `an Idle left over from before this utterance is not taken for its end`() = runTest {
         val states = MutableStateFlow(UiRecapPlaybackState.Idle) // the previous utterance's Idle is still current
         launch { delay(500); states.value = UiRecapPlaybackState.Speaking; delay(1_000); states.value = UiRecapPlaybackState.Idle }
-        VoiceSpeech.awaitEnd(states, ceiling)
+        VoiceSpeech.speakAndAwait(states, ceiling) { true }
         assertEquals(1_500L, currentTime)
     }
 
@@ -40,13 +40,13 @@ class VoiceSpeechTest {
             delay(10); states.value = UiRecapPlaybackState.Speaking  // this utterance starts
             delay(880); states.value = UiRecapPlaybackState.Idle
         }
-        VoiceSpeech.awaitEnd(states, ceiling)
+        VoiceSpeech.speakAndAwait(states, ceiling) { true }
         assertEquals(900L, currentTime)
     }
 
     @Test fun `a stale Speaking with no later Idle falls back to the ceiling`() = runTest {
         val states = MutableStateFlow(UiRecapPlaybackState.Speaking)
-        VoiceSpeech.awaitEnd(states, ceiling)
+        VoiceSpeech.speakAndAwait(states, ceiling) { true }
         assertEquals(ceiling, currentTime)
     }
 
@@ -87,13 +87,13 @@ class VoiceSpeechTest {
 
     @Test fun `an utterance whose Speaking is never seen falls back to the ceiling`() = runTest {
         val states = MutableStateFlow(UiRecapPlaybackState.Idle)
-        VoiceSpeech.awaitEnd(states, ceiling)
+        VoiceSpeech.speakAndAwait(states, ceiling) { true }
         assertEquals(ceiling, currentTime)
     }
 
     @Test fun `an utterance that never ends falls back to the ceiling`() = runTest {
         val states = MutableStateFlow(UiRecapPlaybackState.Speaking)
-        VoiceSpeech.awaitEnd(states, ceiling)
+        VoiceSpeech.speakAndAwait(states, ceiling) { true }
         assertEquals(ceiling, currentTime)
     }
 }
