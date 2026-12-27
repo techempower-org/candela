@@ -99,7 +99,13 @@ object VoiceCommandParser {
     private fun number(s: String): Int? = s.toIntOrNull() ?: NUMBERS[s]
 
     /** A command only when the WHOLE phrase is known, else null. */
-    fun parse(raw: String, lang: VoiceLanguage = VoiceLanguage.English): VoiceCommand? { // STUB (red proof): ignores lang
+    /** [raw] as a command in [lang], else null (the English default keeps every existing caller as it was). */
+    fun parse(raw: String, lang: VoiceLanguage = VoiceLanguage.English): VoiceCommand? = when (lang) {
+        VoiceLanguage.English -> parseEnglish(raw)
+        VoiceLanguage.Spanish -> parseSpanish(raw)
+    }
+
+    private fun parseEnglish(raw: String): VoiceCommand? {
         // "for" is a filler word, so "for you" is joined before normalising or it would vanish
         val t = normalise(raw.lowercase().replace(Regex("\\bfor you\\b"), "foryou"))
         when (t) {
@@ -140,8 +146,50 @@ object VoiceCommandParser {
         return Regex("^(?:play|read|listen) (.+)$").matchEntire(normalise(raw))?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }
     }
 
-    fun isYes(raw: String, lang: VoiceLanguage): Boolean = isYes(raw) // STUB
-    fun isNo(raw: String, lang: VoiceLanguage): Boolean = isNo(raw) // STUB
+    fun isYes(raw: String, lang: VoiceLanguage): Boolean =
+        if (lang == VoiceLanguage.English) isYes(raw) else normaliseEs(raw) in ES_YES
+    fun isNo(raw: String, lang: VoiceLanguage): Boolean =
+        if (lang == VoiceLanguage.English) isNo(raw) else normaliseEs(raw) in ES_NO
+
+    // ---- Spanish (#1920 item 3): the command vocabulary only; the recogniser model stays English until a Spanish one ships ----
+    private val ES_FILLER = setOf("por", "favor", "ahora", "el", "la", "mi", "hey", "candela", "oye")
+    private val ES_YES = setOf("si", "claro", "vale", "adelante", "correcto", "de acuerdo", "hazlo", "confirma")
+    private val ES_NO = setOf("no", "cancela", "cancelar", "olvidalo", "no lo hagas", "deja")
+    private val ES_NUMBERS = mapOf(
+        "un" to 1, "uno" to 1, "dos" to 2, "tres" to 3, "cuatro" to 4, "cinco" to 5, "seis" to 6, "siete" to 7, "ocho" to 8,
+        "nueve" to 9, "diez" to 10, "quince" to 15, "veinte" to 20, "treinta" to 30, "cuarenta" to 40, "cuarenta y cinco" to 45,
+        "sesenta" to 60, "noventa" to 90,
+    )
+
+    /** Lower case, accents folded to plain letters, punctuation (including ¿ and ¡) gone, filler words dropped. */
+    fun normaliseEs(raw: String): String =
+        java.text.Normalizer.normalize(raw.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+            .replace(Regex("[^a-z0-9. ]"), " ").replace(Regex("\\.(?!\\d)|(?<!\\d)\\."), " ").trim().split(Regex("\\s+"))
+            .filter { it.isNotEmpty() && it !in ES_FILLER }.joinToString(" ")
+
+    private fun parseSpanish(raw: String): VoiceCommand? {
+        val t = normaliseEs(raw)
+        when (t) {
+            "reproduce", "reproducir", "continua", "continuar", "sigue", "seguir", "reanuda", "reanudar", "empieza" -> return VoiceCommand.Play
+            "pausa", "pausar", "para", "detente", "espera", "alto" -> return VoiceCommand.Pause
+            "siguiente", "siguiente capitulo", "proximo", "proximo capitulo", "salta", "salta capitulo" -> return VoiceCommand.Next
+            "anterior", "capitulo anterior", "atras", "vuelve", "volver" -> return VoiceCommand.Previous
+            "mas rapido", "acelera", "acelerar" -> return VoiceCommand.SpeedStep(true)
+            "mas lento", "mas despacio", "desacelera" -> return VoiceCommand.SpeedStep(false)
+            "velocidad normal" -> return VoiceCommand.SetSpeed(1f)
+            "que se reproduce", "que suena", "que es esto", "que estoy escuchando" -> return VoiceCommand.NowPlaying
+            "ayuda", "que puedo decir" -> return VoiceCommand.Help
+        }
+        Regex("^(?:adelanta|avanza) (.+?)(?: segundos?)?$").matchEntire(t)?.let { m -> (m.groupValues[1].toIntOrNull() ?: ES_NUMBERS[m.groupValues[1]])?.let { return VoiceCommand.Seek(it) } }
+        Regex("^(?:retrocede|rebobina|atrasa)(?: (.+?))?(?: segundos?)?$").matchEntire(t)?.let { m ->
+            val n = if (m.groupValues[1].isEmpty()) 30 else (m.groupValues[1].toIntOrNull() ?: ES_NUMBERS[m.groupValues[1]]) ?: return null
+            return VoiceCommand.Seek(-n)
+        }
+        Regex("^(?:duermete|apagate)(?: en)? (.+?)(?: minutos?)?$").matchEntire(t)?.let { m ->
+            (m.groupValues[1].toIntOrNull() ?: ES_NUMBERS[m.groupValues[1]])?.takeIf { it in 1..180 }?.let { return VoiceCommand.SleepIn(it) }
+        }
+        return null
+    }
     fun isYes(raw: String): Boolean = normalise(raw) in setOf("yes", "yeah", "yep", "do it", "confirm", "sure", "go ahead", "correct")
     fun isNo(raw: String): Boolean = normalise(raw) in setOf("no", "nope", "cancel", "never mind", "dont", "dont do it", "stop that")
 }
