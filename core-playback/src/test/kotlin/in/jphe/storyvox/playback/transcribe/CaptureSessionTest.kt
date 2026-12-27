@@ -99,8 +99,9 @@ class CaptureSessionTest {
     @Test fun `a stalled subscriber cannot keep stop waiting`() = runTest {
         val stream = FakeStream()
         val never = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var reachedTail = false
         val s = CaptureSession(stream, SilenceGate(rmsThreshold = 0.1f, silenceToCloseMs = 1_000L), { clock }) { words, _ ->
-            if (words.contains("twenty")) never.await() // the tail's emit suspends forever
+            if (words.contains("twenty")) { reachedTail = true; never.await() } // the tail's emit suspends forever
             emitted += words
         }
         val job = backgroundScope.launch {
@@ -108,7 +109,10 @@ class CaptureSessionTest {
             s.run { buf -> if (first) { first = false; stream.text = "sleep in twenty"; loud.copyInto(buf); loud.size } else awaitCancellation() }
         }
         advanceUntilIdle()
+        assertEquals(listOf("sleep", "in"), emitted)     // the job is running, with its tail still held back
         job.cancel()
+        runCurrent()
+        assertEquals(true, reachedTail)                  // the flush is under way and its emit is stuck
         advanceTimeBy(1_000)                             // well past the flush bound, in virtual time
         runCurrent()
         assertEquals(true, job.isCompleted)
