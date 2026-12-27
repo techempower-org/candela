@@ -28,5 +28,20 @@ for _ in $(seq 1 150); do grep -q '^baseline' "$T/out-a" && break; kill -0 "$pid
 kill -TERM -- "-$pid" 2>/dev/null; wait "$pid" 2>/dev/null
 if grep -q '^baseline green' "$T/out-a"; then ok "the mutant runner reaches a green baseline under a fresh HOME"
 else bad "the mutant runner under a fresh HOME: $(head -n 2 "$T/out-a" | tr '\n' '|')"; fi
+# (C) an inherited GIT_DIR / GIT_WORK_TREE / GIT_INDEX_FILE (git exports them to hooks) never reaches the fixture's git calls:
+# a canary repo they point at keeps its HEAD, refs, config and tree
+mkdir -p "$T/home-c" "$T/canary"
+git -C "$T/canary" init -q -b main
+git -C "$T/canary" config user.name Canary
+git -C "$T/canary" config user.email canary@example.invalid
+echo one > "$T/canary/f"
+git -C "$T/canary" add f
+git -C "$T/canary" commit -q -m canary
+snap() { { cat "$T/canary/.git/HEAD" "$T/canary/.git/config"; git --git-dir="$T/canary/.git" for-each-ref; git --git-dir="$T/canary/.git" rev-list --all --count; cat "$T/canary/f"; git -C "$T/canary" status --porcelain; } 2>&1; }
+snap > "$T/canary.before"
+env -u XDG_RUNTIME_DIR -u PD_PREPUSH PD_PREPUSH_UNDER_TEST="$REAL_PP" HOME="$T/home-c" GIT_DIR="$T/canary/.git" GIT_WORK_TREE="$T/canary" GIT_INDEX_FILE="$T/canary/.git/index" bash "$R/scripts/test-pre-push-hook.sh" > "$T/out-c" 2>&1; rc=$?
+snap > "$T/canary.after"
+if [ "$rc" = 0 ] && cmp -s "$T/canary.before" "$T/canary.after"; then ok "the suite leaves a repo named by GIT_DIR untouched"
+else bad "the suite touched the repo named by GIT_DIR or failed (rc $rc): $(diff "$T/canary.before" "$T/canary.after" 2>&1 | head -n 4 | tr '\n' '|')"; fi
 echo "test-pre-push-hook-isolation: $pass passed, $fail failed"
 [ "$fail" = 0 ]
