@@ -1,6 +1,6 @@
 [versions]
 # Build tools
-agp = "9.5.1"
+agp = "9.5.3"
 kotlin = "2.4.21"
 ksp = "2.3.12"
 # Triple-T gradle-play-publisher — `./gradlew publishReleaseBundle` uploads
@@ -84,7 +84,7 @@ play-services-wearable = "20.0.1"
 junit = "4.13.2"
 androidx-junit = "1.3.0"
 espresso = "3.7.0"
-robolectric = "4.17"
+robolectric = "4.18.1"
 # Compose UI test (#1088 — Layer 3 instrumented test infra). ui-test-junit4
 # brings createAndroidComposeRule + the onNode*/assert* matchers; ui-test-
 # manifest injects the empty Activity the test rule needs at runtime (it's a
@@ -124,7 +124,7 @@ mlkit-text-recognition = "16.0.1"
 # camera permission needed (runs in Play services). De-Googled devices
 # fall back to the gallery-pick path in DocScanScreen.
 mlkit-document-scanner = "16.0.0"
-camerax = "1.6.1"
+camerax = "1.7.0"
 
 [libraries]
 # AndroidX core
