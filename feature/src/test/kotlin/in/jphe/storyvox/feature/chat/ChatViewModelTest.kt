@@ -582,6 +582,33 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `a late Idle for the replaced reply does not clear the identity of a reply that already returned Started`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        val session = FakeSessionRepo(tokens = listOf("First reply."))
+        val (vm, _, _) = makeViewModel(session = session, playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle()
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()                               // reply A is playing (mirror: Speaking)
+        playback.delayForwarding = true                  // reply B's speakText returns Started, mirror not updated yet
+        session.tokens = listOf("Second reply.")
+        vm.send("two")
+        advanceUntilIdle()                               // B's read job has completed
+        playback.recap.value = UiRecapPlaybackState.Idle // THEN the mirror delivers A's stop-Idle
+        advanceUntilIdle()
+
+        assertEquals("Second reply.", vm.uiState.value.readingText)
+
+        playback.recap.value = UiRecapPlaybackState.Speaking // B's own Speaking arrives
+        advanceUntilIdle()
+        playback.recap.value = UiRecapPlaybackState.Idle     // and B plays out
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.readingText)
+    }
+
+    @Test
     fun `dismissError clears the banner`() = runTest(dispatcher) {
         val session = FakeSessionRepo(throwOnChat = LlmError.Transport(ProviderId.Claude, IllegalStateException("eof")))
         val (vm, _, _) = makeViewModel(session = session)
