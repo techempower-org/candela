@@ -1,5 +1,6 @@
 package `in`.jphe.storyvox.feature.sources
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,4 +24,22 @@ class SearchableSourcesTest {
     }
 
     @Test fun `another source's setting does not leak`() = assertTrue(s("a", true, true, mapOf("b" to false)))
+
+    @Test fun `switched on is an explicit setting, else the default`() {
+        assertTrue(SearchableSources.isEnabled("a", true, emptyMap()))
+        assertFalse(SearchableSources.isEnabled("a", false, emptyMap()))
+        assertTrue(SearchableSources.isEnabled("a", false, mapOf("a" to true)))
+        assertFalse(SearchableSources.isEnabled("a", true, mapOf("a" to false)))
+    }
+
+    @Test fun `searchable is exactly switched on and supports search, for every combination`() {
+        for (default in listOf(true, false)) for (search in listOf(true, false)) for (explicit in listOf(null, true, false)) {
+            val map = if (explicit == null) emptyMap() else mapOf("a" to explicit)
+            assertEquals(
+                "default=$default search=$search explicit=$explicit",
+                search && SearchableSources.isEnabled("a", default, map),
+                SearchableSources.isSearchable("a", default, search, map),
+            )
+        }
+    }
 }

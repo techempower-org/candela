@@ -318,10 +318,7 @@ class ChatToolHandlers(
      *  else the plugin's `defaultEnabled`. Settings read failures
      *  degrade to "defaults only" rather than throwing. */
     private suspend fun enabledDescriptors(): List<SourcePluginDescriptor> {
-        val enabledMap = enabledMap()
-        return sourceRegistry.descriptors.filter { d ->
-            enabledMap[d.id] ?: d.defaultEnabled
-        }
+        return SearchableSources.enabledOnly(sourceRegistry.descriptors, enabledMap())
     }
 
     private suspend fun enabledMap(): Map<String, Boolean> =
