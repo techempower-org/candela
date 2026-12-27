@@ -97,6 +97,7 @@ class VoicePacedScrollController internal constructor(
         wordSource.start()
         job = scope.launch {
             wordSource.words.collect { word ->
+                if (word.end) return@collect // the capture's end marker is not a spoken word
                 val spokenOffset = aligner.onWord(word.text, word.confidence)
                 val sourceOffset = spoken.toSourceOffset(spokenOffset)
                 _positionChar.value = sourceOffset
