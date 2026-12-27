@@ -151,7 +151,7 @@ object VoiceCommandParser {
         if (lang == VoiceLanguage.English) isNo(raw) else normaliseEs(raw) in ES_NO
 
     // ---- Spanish (#1920 item 3): the command vocabulary only; the recogniser model stays English until a Spanish one ships ----
-    private val ES_FILLER = setOf("por", "favor", "ahora", "el", "la", "mi", "hey", "candela")  /* MUTANT filler */
+    private val ES_FILLER = setOf("por", "favor", "ahora", "el", "la", "mi", "hey", "candela", "oye")
     private val ES_YES = setOf("si", "claro", "vale", "adelante", "correcto", "de acuerdo", "hazlo", "confirma", "ok", "okay", "dale", "bueno", "listo")
     private val ES_NO = setOf("no", "cancela", "cancelar", "olvidalo", "no lo hagas", "deja")
     private val ES_NUMBERS: Map<String, Int> = buildMap {
@@ -164,7 +164,7 @@ object VoiceCommandParser {
         put("veintiun", 21); put("veintiuno", 21)
         listOf("veintidos", "veintitres", "veinticuatro", "veinticinco", "veintiseis", "veintisiete", "veintiocho", "veintinueve")
             .forEachIndexed { i, w -> put(w, 22 + i) }
-        val tens = listOf("treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta")  /* MUTANT number */
+        val tens = listOf("treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa")
         tens.forEachIndexed { i, w ->
             put(w, 30 + 10 * i)
             units.forEachIndexed { j, u -> put("$w y $u", 30 + 10 * i + j + 1) }
@@ -180,7 +180,7 @@ object VoiceCommandParser {
     /** Lower case, accents folded to plain letters, punctuation (including ¿ and ¡) gone, filler words dropped. */
     fun normaliseEs(raw: String): String =
         java.text.Normalizer.normalize(raw.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
-            .replace(Regex("[^a-z0-9.¿ ]"), " ").replace(Regex("\\.(?!\\d)|(?<!\\d)\\."), " ").trim().split(Regex("\\s+"))
+            .replace(Regex("[^a-z0-9. ]"), " ").replace(Regex("\\.(?!\\d)|(?<!\\d)\\."), " ").trim().split(Regex("\\s+"))
             .filter { it.isNotEmpty() && it !in ES_FILLER }.joinToString(" ")
 
     private fun parseSpanish(raw: String): VoiceCommand? {
@@ -192,16 +192,17 @@ object VoiceCommandParser {
             "anterior", "capitulo anterior", "atras", "vuelve", "volver" -> return VoiceCommand.Previous
             "mas rapido", "acelera", "acelerar" -> return VoiceCommand.SpeedStep(true)
             "mas lento", "mas despacio", "desacelera" -> return VoiceCommand.SpeedStep(false)
+            "velocidad normal" -> return VoiceCommand.SetSpeed(1f)
             "que se reproduce", "que suena", "que es esto", "que estoy escuchando" -> return VoiceCommand.NowPlaying
             "ayuda", "que puedo decir" -> return VoiceCommand.Help
         }
         Regex("^(?:adelanta|avanza) (.+?)(?: segundos?)?$").matchEntire(t)?.let { m -> esNumber(m.groupValues[1])?.let { return VoiceCommand.Seek(it) } }
         Regex("^(?:retrocede|rebobina|atrasa)(?: (.+?))?(?: segundos?)?$").matchEntire(t)?.let { m ->
-            val n = if (m.groupValues[1].isEmpty()) 15 /* MUTANT default */ else esNumber(m.groupValues[1]) ?: return null
+            val n = if (m.groupValues[1].isEmpty()) 30 else esNumber(m.groupValues[1]) ?: return null
             return VoiceCommand.Seek(-n)
         }
         Regex("^(?:duermete|apagate)(?: en)? (.+?)(?: minutos?)?$").matchEntire(t)?.let { m ->
-            esNumber(m.groupValues[1])?.takeIf { it in 1..999 /* MUTANT bound */ }?.let { return VoiceCommand.SleepIn(it) }
+            esNumber(m.groupValues[1])?.takeIf { it in 1..180 }?.let { return VoiceCommand.SleepIn(it) }
         }
         return null
     }
