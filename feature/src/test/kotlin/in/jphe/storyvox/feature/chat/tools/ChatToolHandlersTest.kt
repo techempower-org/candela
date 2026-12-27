@@ -176,6 +176,47 @@ class ChatToolHandlersTest {
         assertTrue("Row should carry the source id", msg.contains("source=ao3"))
     }
 
+    // the wiring of the enabled rule in the chat tool: every row above uses default-on sources and no settings
+    private fun twoSources() = Triple(
+        FakeSearchSource("on", "On Source", searchResult = pageOf(summary("n1", "on", "Visible Tale", "A"))),
+        FakeSearchSource("off", "Off Source", searchResult = pageOf(summary("f1x", "off", "Hidden Tale", "B"))),
+        Unit,
+    )
+
+    private suspend fun searchWith(settings: FakeSettings, offDefault: Boolean): String {
+        val (on, off, _) = twoSources()
+        val handlers = makeHandlers(
+            settings = settings,
+            sourceRegistry = registryOf(descriptorFor(on), descriptorFor(off, defaultEnabled = !offDefault)),
+        )
+        val result = handlers.searchSources(buildJsonObject { put("query", "tale") })
+        return (result as? ToolResult.Success)?.message ?: "ERROR $result"
+    }
+
+    @Test
+    fun `search_sources leaves out a source that is off by default`() = runTest {
+        val msg = searchWith(FakeSettings(), offDefault = true)
+        assertTrue(msg, msg.contains("Visible Tale") && !msg.contains("Hidden Tale"))
+    }
+
+    @Test
+    fun `search_sources leaves out a source the user switched off, whatever its default`() = runTest {
+        val msg = searchWith(FakeSettings(mapOf("off" to false)), offDefault = false)
+        assertTrue(msg, msg.contains("Visible Tale") && !msg.contains("Hidden Tale"))
+    }
+
+    @Test
+    fun `search_sources includes a source the user switched on, though it is off by default`() = runTest {
+        val msg = searchWith(FakeSettings(mapOf("off" to true)), offDefault = true)
+        assertTrue(msg, msg.contains("Visible Tale") && msg.contains("Hidden Tale"))
+    }
+
+    @Test
+    fun `search_sources falls back to the defaults when the settings cannot be read`() = runTest {
+        val msg = searchWith(FakeSettings(throwOnRead = true), offDefault = true)
+        assertTrue(msg, msg.contains("Visible Tale") && !msg.contains("Hidden Tale"))
+    }
+
     @Test
     fun `search_sources skips a failing source and returns the rest`() = runTest {
         val dead = FakeSearchSource(
@@ -290,6 +331,20 @@ class ChatToolHandlersTest {
         assertTrue("Chapter count from the live TOC", msg.contains("Chapters: 3"))
         assertTrue(msg.contains("Adventure"))
         assertTrue(msg.contains("A whale of a tale."))
+    }
+
+    @Test
+    fun `get_book_details never asks a source that is switched off, even one that could resolve the id`() = runTest {
+        val detail = FictionDetail(
+            summary = summary("g1", "gutenberg", "Moby Dick", "Herman Melville"),
+            chapters = listOf(chapterInfo("c1", 0)),
+            genres = emptyList(),
+            wordCount = 1L,
+        )
+        val off = FakeSearchSource("gutenberg", "Gutenberg", pageOf(), detailResult = FictionResult.Success(detail))
+        val handlers = makeHandlers(sourceRegistry = registryOf(descriptorFor(off, defaultEnabled = false)))
+        val result = handlers.getBookDetails(buildJsonObject { put("fictionId", "g1") })
+        assertTrue("Expected Error, got $result", result is ToolResult.Error)
     }
 
     @Test
@@ -472,8 +527,13 @@ private class FakePlayback : PlaybackControllerUi {
  * interface has a number of default-impl members we don't need to
  * override (markMilestoneDialogSeen, setInboxNotifyRoyalRoad, etc.).
  */
-private class FakeSettings : SettingsRepositoryUi {
-    override val settings: Flow<UiSettings> = flowOf(
+private class FakeSettings(
+    sourcePluginsEnabled: Map<String, Boolean> = emptyMap(),
+    throwOnRead: Boolean = false,
+) : SettingsRepositoryUi {
+    override val settings: Flow<UiSettings> = if (throwOnRead) {
+        kotlinx.coroutines.flow.flow { error("settings unreadable") }
+    } else flowOf(
         UiSettings(
             ttsEngine = "VoxSherpa",
             defaultVoiceId = null,
@@ -483,6 +543,7 @@ private class FakeSettings : SettingsRepositoryUi {
             downloadOnWifiOnly = false,
             pollIntervalHours = 0,
             isSignedIn = false,
+            sourcePluginsEnabled = sourcePluginsEnabled,
         ),
     )
     override val outlineHost: Flow<String> = flowOf("")
