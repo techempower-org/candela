@@ -62,8 +62,8 @@ object VoiceTitleSearch {
             // source order first (the Search screen's), so a duplicate is spoken from the first source that returned
             // it; read now, so nothing that arrives after the bound can change the answer
             sources.indices.flatMap { done[it].orEmpty() }
-        }; run {
-            scope.cancel() /* MUTANT F: no finally */   // whatever has not come back by the bound, or the caller's cancellation: dropped, without waiting
+        } finally {
+            scope.cancel()   // whatever has not come back by the bound, or the caller's cancellation: dropped, without waiting
         }
         val distinct = dedupe(inOrder)
         // sortedByDescending is stable: equal ranks keep the order above
