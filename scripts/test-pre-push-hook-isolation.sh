@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Two isolation checks on the hook suite and its mutant runner (review of the hook PRs):
+#  (A) the mutant runner makes its scratch base dir, so under a fresh HOME with XDG_RUNTIME_DIR unset it still reaches its baseline;
+#  (B) the suite never writes the file GIT_CONFIG_GLOBAL points at: a caller that exports it keeps its own git config.
+# The installed pass is only read from the real home.
+set -uo pipefail
+R="$(cd "$(dirname "$0")/.." && pwd)"
+REAL_PP=${PD_PREPUSH_UNDER_TEST:-$HOME/.claude/scripts/pd-prepush}
+BASE=${XDG_RUNTIME_DIR:-$HOME/.cache}
+mkdir -p "$BASE" || { echo "FAIL: base dir"; exit 1; }
+T=$(mktemp -d "$BASE/test-pre-push-hook-isolation.XXXXXX") || { echo "FAIL: mktemp"; exit 1; }
+trap 'rm -rf -- "$T"' EXIT
+pass=0; fail=0
+ok()  { echo "PASS: $*"; pass=$((pass + 1)); }
+bad() { echo "FAIL: $*"; fail=$((fail + 1)); }
+# (B) a caller's GIT_CONFIG_GLOBAL file keeps its bytes
+mkdir -p "$T/home-b"
+printf '[user]\n\tname = Real Owner\n\temail = owner@example.invalid\n[init]\n\tdefaultBranch = trunk\n' > "$T/gitconfig"
+cp "$T/gitconfig" "$T/gitconfig.orig"
+env -u XDG_RUNTIME_DIR -u PD_PREPUSH PD_PREPUSH_UNDER_TEST="$REAL_PP" GIT_CONFIG_GLOBAL="$T/gitconfig" HOME="$T/home-b" bash "$R/scripts/test-pre-push-hook.sh" > "$T/out-b" 2>&1; rc=$?
+if [ "$rc" = 0 ] && cmp -s "$T/gitconfig" "$T/gitconfig.orig"; then ok "the suite leaves the GIT_CONFIG_GLOBAL file as it was"
+else bad "the suite changed the GIT_CONFIG_GLOBAL file or failed (rc $rc): $(diff "$T/gitconfig.orig" "$T/gitconfig" 2>&1 | head -n 3 | tr '\n' '|')"; fi
+# (A) the runner reaches its baseline under a fresh HOME with no .cache
+mkdir -p "$T/home-a"
+setsid env -u XDG_RUNTIME_DIR -u PD_PREPUSH PD_PREPUSH_UNDER_TEST="$REAL_PP" HOME="$T/home-a" bash "$R/scripts/perturb-pre-push-hook.sh" > "$T/out-a" 2>&1 < /dev/null &
+pid=$!
+for _ in $(seq 1 150); do grep -q '^baseline' "$T/out-a" && break; kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+kill -TERM -- "-$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+if grep -q '^baseline green' "$T/out-a"; then ok "the mutant runner reaches a green baseline under a fresh HOME"
+else bad "the mutant runner under a fresh HOME: $(head -n 2 "$T/out-a" | tr '\n' '|')"; fi
+echo "test-pre-push-hook-isolation: $pass passed, $fail failed"
+[ "$fail" = 0 ]
