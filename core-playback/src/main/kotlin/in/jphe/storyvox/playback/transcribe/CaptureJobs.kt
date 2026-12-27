@@ -3,6 +3,7 @@ package `in`.jphe.storyvox.playback.transcribe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -11,6 +12,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * never share the microphone (#1920 item 2).
  */
 internal class CaptureJobs(private val scope: CoroutineScope, private val body: suspend () -> Unit) {
+    private val gate = Mutex()
     @Volatile private var job: Job? = null
     /** The body a stop has cancelled and that may still be flushing. */
     @Volatile private var stopping: Job? = null
@@ -25,25 +27,28 @@ internal class CaptureJobs(private val scope: CoroutineScope, private val body: 
     /** False when one is already running. */
     fun start(): Boolean {
         if (isRunning) return false
-        val previous = stopping
         job = scope.launch {
-            previous?.join() // a stop's flush may still hold the microphone
-            body()
+            // A stop's flush may still hold the microphone: bodies run one at a time, in start order (a Mutex queues
+            // fairly and a waiter that is cancelled never holds it, so a start cancelled in the queue cannot let a later
+            // one jump ahead). The wait is bounded: a flush that never ends must not block the next start for good.
+            val locked = withTimeoutOrNull(MAX_START_WAIT_MS) { gate.lock(); true } ?: false
+            try { body() } finally { if (locked) gate.unlock() }
         }
         return true
     }
 
-    fun stop() {
-        val j = job ?: return
+    /** Cancels the running body; returns it (so a caller can wait for exactly that one), or null when none runs. */
+    fun stop(): Job? {
+        val j = job ?: return null
         job = null
         stopping = j
         j.cancel()
+        return j
     }
 
     /** [stop], then wait up to [boundMs] for the stopped body (and its flush) to end. */
     suspend fun stopAndFlush(boundMs: Long) {
-        val j = job ?: stopping
-        stop()
+        val j = stop() ?: stopping
         withTimeoutOrNull(boundMs) { j?.join() }
     }
 }

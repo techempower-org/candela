@@ -3,6 +3,7 @@ package `in`.jphe.storyvox.playback.transcribe
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -114,8 +115,9 @@ class VoicePacedScrollController internal constructor(
         job = null
         _listening.value = false
         _wristLines.value = WristLines.EMPTY
-        wordSource.stop() // capture ends now; its held-back tail is flushed while the collector below is still listening
-        scope.launch {
+        // UNDISPATCHED: the capture is stopped (and the handle to it taken) right here, before a start() can follow;
+        // only the wait for its flush is deferred, so this stop can never cancel a session started after it (#1939 r4)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             wordSource.stopAndFlush()
             yield()
             collector?.cancel()
