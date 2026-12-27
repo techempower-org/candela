@@ -30,7 +30,7 @@ object VoicePicks {
      * word is dropped, so "one" alone is still the first.
      */
     fun parse(heard: String?, offered: Int, lang: VoiceLanguage = VoiceLanguage.English): VoicePick {
-        if (heard.isNullOrBlank()) return VoicePick.Unknown
+        if (heard.isNullOrBlank()) return VoicePick.None
         val es = lang == VoiceLanguage.Spanish
         val words = (if (es) VoiceCommandParser.normaliseEs(heard) else VoiceCommandParser.normalise(heard))
             .split(' ').filter { it.isNotEmpty() && it !in (if (es) ES_NOISE else EN_NOISE) }.toMutableList()
