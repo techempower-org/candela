@@ -90,7 +90,7 @@ class VoiceLoop(
             val ok = hands.perform(c)
             // the narration is left alone only when the command took effect: a play that failed (a book with no chapters,
             // offline) must not leave the old narration paused with nothing playing (#1947 r1)
-            if (true && (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing || c is VoiceCommand.PlayTitle || c is VoiceCommand.PlayFeed)) leaveAlone = true
+            if (ok && (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing || c is VoiceCommand.PlayTitle || c is VoiceCommand.PlayFeed)) leaveAlone = true
             hands.speak(if (ok) say else VoiceDialogue.failed(c))
         }
         try {
