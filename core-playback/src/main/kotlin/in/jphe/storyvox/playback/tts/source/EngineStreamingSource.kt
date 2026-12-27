@@ -192,7 +192,7 @@ class EngineStreamingSource(
      * audio thread) reads. See [PcmSource.producedAllSentences] doc
      * for the race this closes.
      */
-    @Volatile private var producedAll: Boolean = false
+    @Volatile private var producedAll: Boolean = true /* MUTANT */
     override val producedAllSentences: Boolean get() = producedAll
 
     /**
