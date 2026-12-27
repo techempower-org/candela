@@ -42,26 +42,49 @@ import org.junit.Test
 class EngineStreamingSourceGaplessTest {
 
     @Test
-    fun `producedAllSentences is false before any chunk is drained`() = runBlocking {
-        val sentences = listOf(
-            Sentence(0, 0, 10, "One."),
-            Sentence(1, 11, 20, "Two."),
-        )
+    fun `producedAllSentences is false while the producer is still synthesising`() = runBlocking {
+        // The engine is held on a latch, so "before the producer reaches end-of-list" is a state the test controls, not a
+        // race against the producer thread (Flow 15c0c90d: with an instant engine a two-sentence chapter fits the queue
+        // and the producer can finish before the test thread reads the flag).
+        val hold = CountDownLatch(1)
         val src = EngineStreamingSource(
-            sentences = sentences,
+            sentences = listOf(Sentence(0, 0, 10, "One."), Sentence(1, 11, 20, "Two.")),
+            startSentenceIndex = 0,
+            engine = GaplessFakeVoiceEngine(22050) { hold.await(10, TimeUnit.SECONDS); ByteArray(100) },
+            speed = 1f,
+            pitch = 1f,
+            engineMutex = Mutex(),
+        )
+        try {
+            Thread.sleep(100) // the producer has had every chance to run ahead; it is parked in the engine
+            assertFalse(
+                "producedAllSentences must be false until the producer reaches end-of-list",
+                src.producedAllSentences,
+            )
+        } finally {
+            hold.countDown()
+            src.close()
+        }
+    }
+
+    @Test
+    fun `a short chapter the producer finishes with nothing drained reports producedAllSentences true`() = runBlocking {
+        // the other half of the contract: the flag follows the PRODUCER reaching end-of-list, not the consumer draining
+        val src = EngineStreamingSource(
+            sentences = listOf(Sentence(0, 0, 10, "One."), Sentence(1, 11, 20, "Two.")),
             startSentenceIndex = 0,
             engine = GaplessFakeVoiceEngine(22050) { ByteArray(100) },
             speed = 1f,
             pitch = 1f,
             engineMutex = Mutex(),
         )
-
-        assertFalse(
-            "producedAllSentences must be false until the producer reaches end-of-list",
-            src.producedAllSentences,
-        )
-
-        src.close()
+        try {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (!src.producedAllSentences && System.nanoTime() < deadline) Thread.sleep(10)
+            assertTrue("the producer walked both sentences into the queue", src.producedAllSentences)
+        } finally {
+            src.close()
+        }
     }
 
     @Test
