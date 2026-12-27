@@ -15,6 +15,11 @@ internal class CaptureJobs(private val scope: CoroutineScope, private val body: 
     /** The body a stop has cancelled and that may still be flushing. */
     @Volatile private var stopping: Job? = null
 
+    internal companion object {
+        /** The most a start waits for a stopped capture's flush before it goes ahead anyway (a flush that never ends must not block the mic for good). */
+        const val MAX_START_WAIT_MS = 1_500L
+    }
+
     val isRunning: Boolean get() = job?.isActive == true
 
     /** False when one is already running. */

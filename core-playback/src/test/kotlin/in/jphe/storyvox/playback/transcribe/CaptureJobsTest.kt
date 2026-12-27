@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -37,6 +38,35 @@ class CaptureJobsTest {
         c.stop(); c.start()
         advanceUntilIdle()
         assertEquals(listOf("start1", "end1", "start2"), log)
+        scope.cancel()
+    }
+
+    @Test fun `two quick restarts still never overlap the first capture's flush`() = runTest {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val c = jobs(scope)
+        c.start(); advanceUntilIdle()                    // capture 1 runs
+        c.stop()                                         // capture 1 is flushing (100 ms)
+        c.start()                                        // capture 2 waits for it
+        c.stop()                                         // ... and is cancelled while waiting, so its body never runs
+        c.start()                                        // capture 3 must still wait for capture 1's flush
+        advanceUntilIdle()
+        assertEquals(listOf("start1", "end1", "start2"), log) // "start2" is the third start: the second never ran
+        scope.cancel()
+    }
+
+    @Test fun `a flush that never ends does not block the next start for good`() = runTest {
+        val scope = CoroutineScope(coroutineContext + SupervisorJob())
+        val never = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var n = 0
+        val c = CaptureJobs(scope) {
+            val me = ++n
+            log += "start$me"
+            try { awaitCancellation() } finally { withContext(NonCancellable) { if (me == 1) never.await() } }
+        }
+        c.start(); advanceUntilIdle()
+        c.stop(); c.start()
+        advanceTimeBy(CaptureJobs.MAX_START_WAIT_MS + 100)
+        assertEquals(listOf("start1", "start2"), log)
         scope.cancel()
     }
 

@@ -40,10 +40,12 @@ import kotlinx.coroutines.yield
  * Compose / no viewport metrics leak into core-playback.
  */
 @Singleton
-class VoicePacedScrollController @Inject constructor(
+class VoicePacedScrollController internal constructor(
     private val wordSource: RecognizedWordSource,
+    private val scope: CoroutineScope,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Inject constructor(wordSource: RecognizedWordSource) : this(wordSource, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
     private var job: Job? = null
 
     private val _positionChar = MutableStateFlow(0)
