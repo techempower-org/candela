@@ -4,6 +4,8 @@
 #  (B) the suite never writes the file GIT_CONFIG_GLOBAL points at: a caller that exports it keeps its own git config.
 # The installed pass is only read from the real home.
 set -uo pipefail
+# this script's own git calls must not follow an inherited GIT_DIR either (git's own list, plus two more)
+unset $(git rev-parse --local-env-vars) GIT_NAMESPACE GIT_CEILING_DIRECTORIES
 R="$(cd "$(dirname "$0")/.." && pwd)"
 REAL_PP=${PD_PREPUSH_UNDER_TEST:-$HOME/.claude/scripts/pd-prepush}
 BASE=${XDG_RUNTIME_DIR:-$HOME/.cache}
