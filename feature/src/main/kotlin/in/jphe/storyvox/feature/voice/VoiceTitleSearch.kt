@@ -55,7 +55,7 @@ object VoiceTitleSearch {
         // caught here. It goes to a CoroutineExceptionHandler in the caller's context if there is one (the voice loop
         // installs one, #1908 P3), else to the thread's uncaught-exception handler (on Android that ends the process). It
         // never reaches the caller as a throw.
-        val scope = CoroutineScope(coroutineContext.minusKey(Job) + EmptyCoroutineContext + SupervisorJob())
+        val scope = CoroutineScope(coroutineContext.minusKey(Job) + (sourceDispatcher ?: EmptyCoroutineContext) + SupervisorJob())
         val inOrder = try {
             val jobs = sources.mapIndexed { i, source ->
                 scope.launch {
