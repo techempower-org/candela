@@ -23,6 +23,7 @@ import `in`.jphe.storyvox.feature.api.UiFiction
 import `in`.jphe.storyvox.feature.api.UiFollow
 import `in`.jphe.storyvox.feature.api.UiPlaybackState
 import `in`.jphe.storyvox.feature.api.UiRecapPlaybackState
+import `in`.jphe.storyvox.feature.api.UiSpeakOutcome
 import `in`.jphe.storyvox.feature.api.UiSleepTimerMode
 import `in`.jphe.storyvox.llm.FeatureKind
 import `in`.jphe.storyvox.llm.LlmConfig
@@ -564,6 +565,20 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         assertNull(vm.uiState.value.readingText)
+    }
+
+    @Test
+    fun `a reply that started speaking keeps its Stop control even if the state mirror has not caught up`() = runTest(dispatcher) {
+        val playback = FakePlayback(playbackOf())
+        playback.delayForwarding = true                  // speakText returns Started while the mirror still shows Idle
+        val (vm, _, _) = makeViewModel(session = FakeSessionRepo(tokens = listOf("Only reply.")), playback = playback)
+        collectUiState(vm)
+        advanceUntilIdle()
+        vm.setAutoReadAloud(true)
+        vm.send("one")
+        advanceUntilIdle()
+
+        assertEquals("Only reply.", vm.uiState.value.readingText)
     }
 
     @Test
@@ -1117,8 +1132,14 @@ private class FakePlayback(initial: UiPlaybackState) : PlaybackControllerUi {
         spoken += text; log += "speak:$text"
         speakGate?.let { it.await(); log += "done:$text" }
         // the real engine reports Speaking once an utterance has started; a dropped one (engine unavailable) never does
-        if (!speakNoSpeech) recap.value = UiRecapPlaybackState.Speaking
+        if (!speakNoSpeech && !delayForwarding) recap.value = UiRecapPlaybackState.Speaking
     }
+    override suspend fun speakTextForOutcome(text: String): UiSpeakOutcome {
+        speakText(text)
+        return if (speakNoSpeech) UiSpeakOutcome.Unavailable else UiSpeakOutcome.Started
+    }
+    /** When true the engine's Speaking is not mirrored yet when speakText returns (the real controller forwards it through a separate collector). */
+    var delayForwarding: Boolean = false
     /** When true, speakText returns without any speech, like a dropped utterance (no engine bound). */
     var speakNoSpeech: Boolean = false
     override fun stopSpeaking() { stopped++ }
