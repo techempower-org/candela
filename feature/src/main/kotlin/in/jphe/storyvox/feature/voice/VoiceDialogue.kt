@@ -81,6 +81,9 @@ sealed interface VoiceTurn {
     data class Do(val command: VoiceCommand, val text: String) : VoiceTurn
 }
 
+/** The language a heard phrase is parsed in (#1920 item 3). English is the default everywhere. */
+enum class VoiceLanguage { English, Spanish }
+
 object VoiceCommandParser {
     private val FILLER = setOf("please", "now", "the", "a", "my", "to", "for", "me", "hey", "candela", "okay", "ok")
     private val NUMBERS = mapOf(
@@ -96,7 +99,7 @@ object VoiceCommandParser {
     private fun number(s: String): Int? = s.toIntOrNull() ?: NUMBERS[s]
 
     /** A command only when the WHOLE phrase is known, else null. */
-    fun parse(raw: String): VoiceCommand? {
+    fun parse(raw: String, lang: VoiceLanguage = VoiceLanguage.English): VoiceCommand? { // STUB (red proof): ignores lang
         // "for" is a filler word, so "for you" is joined before normalising or it would vanish
         val t = normalise(raw.lowercase().replace(Regex("\\bfor you\\b"), "foryou"))
         when (t) {
@@ -137,6 +140,8 @@ object VoiceCommandParser {
         return Regex("^(?:play|read|listen) (.+)$").matchEntire(normalise(raw))?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }
     }
 
+    fun isYes(raw: String, lang: VoiceLanguage): Boolean = isYes(raw) // STUB
+    fun isNo(raw: String, lang: VoiceLanguage): Boolean = isNo(raw) // STUB
     fun isYes(raw: String): Boolean = normalise(raw) in setOf("yes", "yeah", "yep", "do it", "confirm", "sure", "go ahead", "correct")
     fun isNo(raw: String): Boolean = normalise(raw) in setOf("no", "nope", "cancel", "never mind", "dont", "dont do it", "stop that")
 }
