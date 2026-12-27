@@ -98,8 +98,7 @@ object VoiceCommandParser {
 
     private fun number(s: String): Int? = s.toIntOrNull() ?: NUMBERS[s]
 
-    /** A command only when the WHOLE phrase is known, else null. */
-    /** [raw] as a command in [lang], else null (the English default keeps every existing caller as it was). */
+    /** [raw] as a command in [lang], only when the WHOLE phrase is known, else null (English is the default, so every existing caller is as it was). */
     fun parse(raw: String, lang: VoiceLanguage = VoiceLanguage.English): VoiceCommand? = when (lang) {
         VoiceLanguage.English -> parseEnglish(raw)
         VoiceLanguage.Spanish -> parseSpanish(raw)
@@ -153,13 +152,30 @@ object VoiceCommandParser {
 
     // ---- Spanish (#1920 item 3): the command vocabulary only; the recogniser model stays English until a Spanish one ships ----
     private val ES_FILLER = setOf("por", "favor", "ahora", "el", "la", "mi", "hey", "candela", "oye")
-    private val ES_YES = setOf("si", "claro", "vale", "adelante", "correcto", "de acuerdo", "hazlo", "confirma")
+    private val ES_YES = setOf("si", "claro", "vale", "adelante", "correcto", "de acuerdo", "hazlo", "confirma", "ok", "okay", "dale", "bueno", "listo")
     private val ES_NO = setOf("no", "cancela", "cancelar", "olvidalo", "no lo hagas", "deja")
-    private val ES_NUMBERS = mapOf(
-        "un" to 1, "uno" to 1, "dos" to 2, "tres" to 3, "cuatro" to 4, "cinco" to 5, "seis" to 6, "siete" to 7, "ocho" to 8,
-        "nueve" to 9, "diez" to 10, "quince" to 15, "veinte" to 20, "treinta" to 30, "cuarenta" to 40, "cuarenta y cinco" to 45,
-        "sesenta" to 60, "noventa" to 90,
-    )
+    private val ES_NUMBERS: Map<String, Int> = buildMap {
+        val units = listOf("un", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve")
+        units.forEachIndexed { i, w -> put(w, i + 1) }
+        put("uno", 1)
+        listOf("diez", "once", "doce", "trece", "catorce", "quince", "dieciseis", "diecisiete", "dieciocho", "diecinueve")
+            .forEachIndexed { i, w -> put(w, 10 + i) }
+        put("veinte", 20)
+        put("veintiun", 21); put("veintiuno", 21)
+        listOf("veintidos", "veintitres", "veinticuatro", "veinticinco", "veintiseis", "veintisiete", "veintiocho", "veintinueve")
+            .forEachIndexed { i, w -> put(w, 22 + i) }
+        val tens = listOf("treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa")
+        tens.forEachIndexed { i, w ->
+            put(w, 30 + 10 * i)
+            units.forEachIndexed { j, u -> put("$w y $u", 30 + 10 * i + j + 1) }
+            put("$w y uno", 30 + 10 * i + 1)
+        }
+        put("cien", 100)
+    }
+
+    /** A digit string or a Spanish number word up to 100, and "ciento" plus one up to 99. */
+    private fun esNumber(s: String): Int? =
+        s.toIntOrNull() ?: ES_NUMBERS[s] ?: s.removePrefix("ciento ").takeIf { it != s }?.let { rest -> (rest.toIntOrNull() ?: ES_NUMBERS[rest])?.takeIf { it < 100 }?.plus(100) }
 
     /** Lower case, accents folded to plain letters, punctuation (including ¿ and ¡) gone, filler words dropped. */
     fun normaliseEs(raw: String): String =
@@ -180,13 +196,13 @@ object VoiceCommandParser {
             "que se reproduce", "que suena", "que es esto", "que estoy escuchando" -> return VoiceCommand.NowPlaying
             "ayuda", "que puedo decir" -> return VoiceCommand.Help
         }
-        Regex("^(?:adelanta|avanza) (.+?)(?: segundos?)?$").matchEntire(t)?.let { m -> (m.groupValues[1].toIntOrNull() ?: ES_NUMBERS[m.groupValues[1]])?.let { return VoiceCommand.Seek(it) } }
+        Regex("^(?:adelanta|avanza) (.+?)(?: segundos?)?$").matchEntire(t)?.let { m -> esNumber(m.groupValues[1])?.let { return VoiceCommand.Seek(it) } }
         Regex("^(?:retrocede|rebobina|atrasa)(?: (.+?))?(?: segundos?)?$").matchEntire(t)?.let { m ->
-            val n = if (m.groupValues[1].isEmpty()) 30 else (m.groupValues[1].toIntOrNull() ?: ES_NUMBERS[m.groupValues[1]]) ?: return null
+            val n = if (m.groupValues[1].isEmpty()) 30 else esNumber(m.groupValues[1]) ?: return null
             return VoiceCommand.Seek(-n)
         }
         Regex("^(?:duermete|apagate)(?: en)? (.+?)(?: minutos?)?$").matchEntire(t)?.let { m ->
-            (m.groupValues[1].toIntOrNull() ?: ES_NUMBERS[m.groupValues[1]])?.takeIf { it in 1..180 }?.let { return VoiceCommand.SleepIn(it) }
+            esNumber(m.groupValues[1])?.takeIf { it in 1..180 }?.let { return VoiceCommand.SleepIn(it) }
         }
         return null
     }
