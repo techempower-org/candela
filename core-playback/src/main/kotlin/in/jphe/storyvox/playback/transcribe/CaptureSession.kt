@@ -53,7 +53,7 @@ internal class CaptureSession(
 
     /** Emits the held-back tail of an utterance still in flight, once; a no-op when nothing is in flight. */
     suspend fun finish() {
-        flushTail() // MUTANT: no in-flight guard
+        if (feeding) flushTail()
     }
 
     private suspend fun flushTail() {
@@ -76,7 +76,7 @@ internal class CaptureSession(
             }
         } finally {
             // bounded: a subscriber that stalls must not keep the mic open (the caller is waiting in stopAndFlush)
-            withContext(NonCancellable) { runCatching { finish() /* MUTANT: unbounded */ } }
+            withContext(NonCancellable) { runCatching { withTimeoutOrNull(FLUSH_MS) { finish() } } }
         }
     }
 
