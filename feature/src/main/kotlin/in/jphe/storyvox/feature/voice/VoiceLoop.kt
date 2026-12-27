@@ -117,7 +117,7 @@ class VoiceLoop(
                         pick = VoicePicks.parse(ears.listenOnce(), results.size)
                     }
                     if (pick !is VoicePick.Choose) { hands.speak(VoiceDialogue.CANCELLED); return }
-                    results[pick.number - 1].also { hands.speak(VoiceSearchDialogue.pickConfirm(it)) }
+                    results[0].also { hands.speak(VoiceSearchDialogue.pickConfirm(it)) }
                 }
                 val cmd = VoiceCommand.PlayTitle(chosen.fictionId, chosen.title)
                 when (val answer = VoiceDialogue.confirm(ears.listenOnce(), cmd)) {
