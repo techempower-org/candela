@@ -88,6 +88,41 @@ class ListenOnceTest {
         assertEquals(MicWordsEars.DRAIN_MS, currentTime - flushedAt)
     }
 
+    @Test fun `an end marker that arrives during the flush ends the pass at once, not after the bound`() = runTest {
+        // r3: the END is emitted inside stopAndFlush itself, as MicCaptureProcessor's does
+        val flow = MutableSharedFlow<RecognizedWord>(extraBufferCapacity = 64)
+        var flushedAt = -1L
+        val source = object : RecognizedWordSource {
+            override val words: Flow<RecognizedWord> = flow.asSharedFlow()
+            override fun start() { backgroundScope.launch { delay(200); flow.emit(RecognizedWord("sleep")) } }
+            override fun stop() = Unit
+            override suspend fun stopAndFlush() {
+                flushedAt = currentTime
+                flow.emit(RecognizedWord("twenty"))
+                delay(10)
+                flow.emit(RecognizedWord.END)
+            }
+        }
+        assertEquals("sleep twenty", listenOnceFrom(source, backgroundScope) { currentTime })
+        assertEquals(10L, currentTime - flushedAt)   // the END's own arrival, nowhere near MicWordsEars.DRAIN_MS
+    }
+
+    @Test fun `an end marker a few milliseconds after the flush returned ends the pass then, not after the bound`() = runTest {
+        val flow = MutableSharedFlow<RecognizedWord>(extraBufferCapacity = 64)
+        var flushedAt = -1L
+        val source = object : RecognizedWordSource {
+            override val words: Flow<RecognizedWord> = flow.asSharedFlow()
+            override fun start() { backgroundScope.launch { delay(200); flow.emit(RecognizedWord("sleep")) } }
+            override fun stop() = Unit
+            override suspend fun stopAndFlush() {
+                flushedAt = currentTime
+                backgroundScope.launch { delay(20); flow.emit(RecognizedWord("twenty")); flow.emit(RecognizedWord.END) }
+            }
+        }
+        assertEquals("sleep twenty", listenOnceFrom(source, backgroundScope) { currentTime })
+        assertEquals(20L, currentTime - flushedAt)
+    }
+
     @Test fun `a source with nothing to flush returns what it heard`() = runTest {
         val source = object : RecognizedWordSource {
             private val flow = MutableSharedFlow<RecognizedWord>(extraBufferCapacity = 64)

@@ -190,7 +190,11 @@ internal suspend fun listenOnceFrom(
     val ended = kotlinx.coroutines.CompletableDeferred<Unit>()
     // an END counts only once THIS pass has asked its capture to stop: one from an earlier capture still flushing (the
     // reader's plain stop() just before) can reach this collector while the pass is listening, and must not end the
-    // drain with this pass's tail still to come (#1942 r2)
+    // drain with this pass's tail still to come (#1942 r2). Residual, by design (no capture ids): an earlier capture's
+    // END can still count if it lands AFTER the flag is set, which needs that capture to be cancelled within about a
+    // second of this pass's stop or to be wedged past CaptureJobs' 1.5 s wait. By then the earlier capture has
+    // stopped feeding the flow, so at worst it ends the wait for this pass's own tail early (that tail is at most
+    // FLUSH_MS long and is normally in the flow already); it adds no word.
     val flushing = java.util.concurrent.atomic.AtomicBoolean(false)
     val collector = scope.launch {
         mic.words.collect {
