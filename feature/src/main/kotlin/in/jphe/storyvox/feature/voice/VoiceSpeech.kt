@@ -1,8 +1,11 @@
 package `in`.jphe.storyvox.feature.voice
 
 import `in`.jphe.storyvox.feature.api.UiRecapPlaybackState
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -16,19 +19,32 @@ internal object VoiceSpeech {
     fun ceilingMs(text: String): Long = 2 * (400L + text.length * 70L) + 2_000L
 
     /**
-     * Suspends until [states] shows Speaking and then Idle, or [ceilingMs] has passed. An Idle that was already current
-     * (the previous utterance's) is not the end of this one: Speaking has to be seen first.
+     * Suspends until [states] shows this utterance's Speaking and then Idle, or [ceilingMs] has passed. Call it
+     * subscribed BEFORE the speech is requested ([speakAndAwait]): a Speaking that is the first state seen belongs to
+     * speech being replaced, and stopping that speech reports an Idle, so it takes Idle, Speaking, Idle to end.
      */
     suspend fun awaitEnd(states: Flow<UiRecapPlaybackState>, ceilingMs: Long) {
         withTimeoutOrNull(ceilingMs) {
+            var first = true
+            var needIdleFirst = false
             var speaking = false
-            states.first { state ->
-                if (state == UiRecapPlaybackState.Speaking) speaking = true
-                speaking && state == UiRecapPlaybackState.Idle
+            states.firstOrNull { state ->
+                if (first) { first = false; needIdleFirst = state == UiRecapPlaybackState.Speaking }
+                else if (needIdleFirst) { if (state == UiRecapPlaybackState.Idle) needIdleFirst = false }
+                else if (state == UiRecapPlaybackState.Speaking) speaking = true
+                !needIdleFirst && speaking && state == UiRecapPlaybackState.Idle
             }
         }
     }
 
-    // STUB (red proof)
-    suspend fun speakAndAwait(states: Flow<UiRecapPlaybackState>, ceilingMs: Long, speak: suspend () -> Boolean) { speak() }
+    /**
+     * Subscribes to [states] first, then runs [speak] (true when speech started), then waits for the end. When [speak]
+     * says the speech did not start (no voice, no engine, cancelled) there is nothing to wait for.
+     */
+    suspend fun speakAndAwait(states: Flow<UiRecapPlaybackState>, ceilingMs: Long, speak: suspend () -> Boolean) {
+        coroutineScope {
+            val ended = async(start = CoroutineStart.UNDISPATCHED) { awaitEnd(states, ceilingMs) }
+            if (speak()) ended.await() else ended.cancel()
+        }
+    }
 }

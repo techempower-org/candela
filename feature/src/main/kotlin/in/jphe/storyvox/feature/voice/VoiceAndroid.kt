@@ -8,6 +8,7 @@ import `in`.jphe.storyvox.data.source.FictionSourceIdResolver
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
 import `in`.jphe.storyvox.feature.feed.FeedLogic
 import `in`.jphe.storyvox.data.repository.LibraryRepository
+import `in`.jphe.storyvox.feature.api.UiSpeakOutcome
 import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
 import `in`.jphe.storyvox.feature.api.UiSleepTimerMode
 import `in`.jphe.storyvox.playback.auto.AutoPlaybackResolver
@@ -171,10 +172,11 @@ class PlayerVoiceHands @Inject constructor(
     }
 
     override suspend fun speak(text: String) {
-        playback.speakText(text)
-        // speakText returns when speech STARTS (EnginePlayer.speak), so wait for the engine's Speaking then Idle before
-        // the mic opens; the old length estimate is only the ceiling now (#1920 item 1)
-        VoiceSpeech.awaitEnd(playback.recapPlayback, VoiceSpeech.ceilingMs(text))
+        // speakText returns when speech STARTS (EnginePlayer.speak): subscribe first, speak, and wait for the engine's
+        // Speaking then Idle before the mic opens; the old length estimate is only the ceiling (#1920 item 1)
+        VoiceSpeech.speakAndAwait(playback.recapPlayback, VoiceSpeech.ceilingMs(text)) {
+            playback.speakTextForOutcome(text) == UiSpeakOutcome.Started
+        }
     }
 
     override suspend fun pauseNarration(): Boolean {
