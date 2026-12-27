@@ -3,6 +3,7 @@ package `in`.jphe.storyvox.playback.transcribe
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 
 /**
  * Issue #1368 — the stateful bridge that ties the live word stream to the
@@ -39,10 +41,12 @@ import kotlinx.coroutines.launch
  * Compose / no viewport metrics leak into core-playback.
  */
 @Singleton
-class VoicePacedScrollController @Inject constructor(
+class VoicePacedScrollController internal constructor(
     private val wordSource: RecognizedWordSource,
+    private val scope: CoroutineScope,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Inject constructor(wordSource: RecognizedWordSource) : this(wordSource, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+
     private var job: Job? = null
 
     private val _positionChar = MutableStateFlow(0)
@@ -93,6 +97,7 @@ class VoicePacedScrollController @Inject constructor(
         wordSource.start()
         job = scope.launch {
             wordSource.words.collect { word ->
+                if (word.end) return@collect // the capture's end marker is not a spoken word
                 val spokenOffset = aligner.onWord(word.text, word.confidence)
                 val sourceOffset = spoken.toSourceOffset(spokenOffset)
                 _positionChar.value = sourceOffset
@@ -101,12 +106,22 @@ class VoicePacedScrollController @Inject constructor(
         }
     }
 
-    /** End the session: stop capture and the word collection. Idempotent. */
+    /**
+     * End the session: stop capture and the word collection. Idempotent. Capture is stopped FIRST and given a moment
+     * to flush its held-back last word, and only then is the collector cancelled, so that word still reaches the
+     * aligner (#1920 item 2).
+     */
     fun stop() {
-        job?.cancel()
+        val collector = job
         job = null
-        wordSource.stop()
         _listening.value = false
         _wristLines.value = WristLines.EMPTY
+        // UNDISPATCHED: the capture is stopped (and the handle to it taken) right here, before a start() can follow;
+        // only the wait for its flush is deferred, so this stop can never cancel a session started after it (#1939 r4)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            wordSource.stopAndFlush()
+            yield()
+            collector?.cancel()
+        }
     }
 }

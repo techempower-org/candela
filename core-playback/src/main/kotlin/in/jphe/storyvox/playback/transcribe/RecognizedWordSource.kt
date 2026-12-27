@@ -57,6 +57,12 @@ interface RecognizedWordSource {
     /** Stop capture + recognition and release resources. Idempotent. */
     fun stop()
 
+    /**
+     * [stop], then wait (bounded) until capture has ended and its last words, such as the tail an utterance still held
+     * back, have been emitted on [words]. The default has nothing to wait for.
+     */
+    suspend fun stopAndFlush() = stop()
+
     companion object {
         /** Phase-1 default: emits nothing. Lets the teleprompter wire the
          *  voice-paced path end-to-end and fall back cleanly (manual WPM)
@@ -77,4 +83,11 @@ interface RecognizedWordSource {
 data class RecognizedWord(
     val text: String,
     val confidence: Float = 1f,
-)
+    /** True only for [END]: the capture has ended and everything it flushed has been emitted. Not a spoken word. */
+    val end: Boolean = false,
+) {
+    companion object {
+        /** Emitted once after a capture's last flush, so a listener knows it has seen every word (#1a2dce67). */
+        val END = RecognizedWord(text = "", confidence = 1f, end = true)
+    }
+}
