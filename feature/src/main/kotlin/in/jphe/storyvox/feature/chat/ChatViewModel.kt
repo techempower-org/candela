@@ -420,7 +420,8 @@ class ChatViewModel @Inject constructor(
         // "Stop" icon for the played-out turn.
         viewModelScope.launch {
             playback.recapPlayback.collect { state ->
-                if (state == UiRecapPlaybackState.Idle) _readingText.value = null
+                // not while a speak is still waiting for its voice: that Idle is for the reply it replaced (#1936)
+                if (state == UiRecapPlaybackState.Idle && readJob?.isActive != true) _readingText.value = null
             }
         }
     }
@@ -433,7 +434,9 @@ class ChatViewModel @Inject constructor(
         _autoReadAloud.value = on
         // only an automatic read: its speak may still be waiting for the voice after the engine's Idle (for the reply it
         // replaced) cleared _readingText, and a read the user started by hand is never touched
-        if (!on && readingIsAutomatic && (readJob?.isActive == true || _readingText.value != null)) stopReadAloud()
+        // speakText returns once speech has started, so a late Idle for the replaced reply can clear the text with the job
+        // already finished: the flag alone decides (at worst one redundant stop when nothing is playing) (#1936)
+        if (!on && readingIsAutomatic) stopReadAloud()
     }
 
     /** The newest stream that failed. A failure is caught upstream of onCompletion (which then sees no cause), and the
