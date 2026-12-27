@@ -72,7 +72,7 @@ class VoiceLoop(
      * Error from a source goes ([onSourceError]); without it the Error would end the process.
      */
     private suspend fun searchBounded(query: String): List<VoiceResult> = try {
-        withTimeoutOrNull(1_000_000L) {
+        withTimeoutOrNull(VoiceTitleSearch.BOUND_MS + SEARCH_GRACE_MS) {
             withContext(CoroutineExceptionHandler { _, t -> onSourceError(t) }) { hands.searchTitle(query) }
         } ?: emptyList()
     } catch (ce: CancellationException) {
