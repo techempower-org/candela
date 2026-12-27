@@ -57,6 +57,12 @@ interface RecognizedWordSource {
     /** Stop capture + recognition and release resources. Idempotent. */
     fun stop()
 
+    /**
+     * [stop], then wait (bounded) until capture has ended and its last words, such as the tail an utterance still held
+     * back, have been emitted on [words]. The default has nothing to wait for.
+     */
+    suspend fun stopAndFlush() = stop()
+
     companion object {
         /** Phase-1 default: emits nothing. Lets the teleprompter wire the
          *  voice-paced path end-to-end and fall back cleanly (manual WPM)

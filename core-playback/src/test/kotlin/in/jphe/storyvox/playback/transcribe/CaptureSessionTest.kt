@@ -16,12 +16,13 @@ class CaptureSessionTest {
         var text = ""
         var endpoint = false
         var resets = 0
+        var clearOnReset = true
         override fun accept(pcm: FloatArray, sampleRate: Int) = Unit
         override fun decodeReady() = Unit
         override fun text() = text
         override fun confidence() = 1f
         override fun isEndpoint() = endpoint
-        override fun reset() { resets++; text = "" }
+        override fun reset() { resets++; if (clearOnReset) text = "" }
     }
 
     private val loud = ShortArray(1_600) { 20_000 }
@@ -65,6 +66,7 @@ class CaptureSessionTest {
 
     @Test fun `a pause flushes the tail once and a later stop does not flush it again`() = runTest {
         val stream = FakeStream()
+        stream.clearOnReset = false                      // so only the in-flight guard keeps a stop from flushing the old text again
         val s = session(stream)
         stream.text = "sleep in twenty"
         s.onFrame(loud, loud.size)
@@ -77,6 +79,36 @@ class CaptureSessionTest {
         s.finish()                                       // stop after the pause: nothing in flight
 
         assertEquals(listOf("sleep", "in", "twenty"), emitted)
+    }
+
+    @Test fun `pause then resume then stop emits each utterance's tail once`() = runTest {
+        val stream = FakeStream()
+        val s = session(stream)
+        stream.text = "sleep in twenty"
+        s.onFrame(loud, loud.size)
+        clock += 100; s.onFrame(quiet, quiet.size)
+        clock += 1_500; s.onFrame(quiet, quiet.size)     // pause: "twenty" flushed
+        stream.text = "go now please"                    // speech resumes
+        s.onFrame(loud, loud.size)
+        s.finish()                                       // stop: "please" flushed
+        assertEquals(listOf("sleep", "in", "twenty", "go", "now", "please"), emitted)
+    }
+
+    @Test fun `a stalled subscriber cannot keep stop waiting`() = runTest {
+        val stream = FakeStream()
+        val never = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val s = CaptureSession(stream, SilenceGate(rmsThreshold = 0.1f, silenceToCloseMs = 1_000L), { clock }) { words, _ ->
+            if (words.contains("twenty")) never.await() // the tail's emit suspends forever
+            emitted += words
+        }
+        val job = backgroundScope.launch {
+            var first = true
+            s.run { buf -> if (first) { first = false; stream.text = "sleep in twenty"; loud.copyInto(buf); loud.size } else awaitCancellation() }
+        }
+        advanceUntilIdle()
+        job.cancel()
+        val finished = kotlinx.coroutines.withTimeoutOrNull(2_000) { job.join(); true }
+        assertEquals(true, finished)
     }
 
     @Test fun `stopping with nothing said emits nothing`() = runTest {

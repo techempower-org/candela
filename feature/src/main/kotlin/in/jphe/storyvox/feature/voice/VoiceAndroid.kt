@@ -16,6 +16,7 @@ import `in`.jphe.storyvox.playback.briefing.BriefingQueueController
 import `in`.jphe.storyvox.playback.briefing.BriefingSettingsStore
 import `in`.jphe.storyvox.playback.transcribe.AsrModelProvider
 import `in`.jphe.storyvox.playback.transcribe.MicCaptureProcessor
+import `in`.jphe.storyvox.playback.transcribe.RecognizedWordSource
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -52,31 +53,9 @@ class MicWordsEars @Inject constructor(
         return model.isReady()
     }
 
-    override suspend fun listenOnce(): String? {
-        val words = mutableListOf<String>()
-        var lastWordAt = 0L
-        val collector = CoroutineScope(Dispatchers.Default).launch {
-            mic.words.collect { synchronized(words) { words += it.text }; lastWordAt = System.currentTimeMillis() }
-        }
-        val started = System.currentTimeMillis()
-        mic.start()
-        try {
-            while (true) {
-                delay(POLL_MS)
-                val now = System.currentTimeMillis()
-                val n = synchronized(words) { words.size }
-                if (now - started > MAX_MS) break
-                if (n == 0 && now - started > FIRST_WORD_MS) break
-                if (n > 0 && now - lastWordAt > GAP_MS) break
-            }
-        } finally {
-            mic.stop()
-            collector.cancel()
-        }
-        return synchronized(words) { words.joinToString(" ") }.ifBlank { null }
-    }
+    override suspend fun listenOnce(): String? = listenOnceFrom(mic, CoroutineScope(Dispatchers.Default))
 
-    private companion object {
+    internal companion object {
         const val POLL_MS = 100L
         const val FIRST_WORD_MS = 6_000L
         const val GAP_MS = 2_000L
@@ -195,4 +174,33 @@ class PlayerVoiceHands @Inject constructor(
     }
 
     private companion object { const val STEP = 0.25f }
+}
+
+/** The listen pass over a word source (MicWordsEars' body, with the source, scope and clock as seams for tests). */
+internal suspend fun listenOnceFrom(
+    mic: RecognizedWordSource,
+    scope: CoroutineScope,
+    now: () -> Long = System::currentTimeMillis,
+): String? {
+    val words = mutableListOf<String>()
+    var lastWordAt = 0L
+    val collector = scope.launch {
+        mic.words.collect { synchronized(words) { words += it.text }; lastWordAt = now() }
+    }
+    val started = now()
+    mic.start()
+    try {
+        while (true) {
+            delay(MicWordsEars.POLL_MS)
+            val t = now()
+            val n = synchronized(words) { words.size }
+            if (t - started > MicWordsEars.MAX_MS) break
+            if (n == 0 && t - started > MicWordsEars.FIRST_WORD_MS) break
+            if (n > 0 && t - lastWordAt > MicWordsEars.GAP_MS) break
+        }
+    } finally {
+        mic.stop() // STUB (red proof): does not wait for the flushed tail
+        collector.cancel()
+    }
+    return synchronized(words) { words.joinToString(" ") }.ifBlank { null }
 }
