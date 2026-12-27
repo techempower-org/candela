@@ -31,7 +31,7 @@ mut() {   # name, python-free literal swap: from, to
   else echo "SURVIVED $name"; problems=$((problems + 1)); fi
 }
 
-mut M1-missing-pass-allows   'exit 1'                          'exit 0'
+mut M1-missing-pass-allows   $'is not installed on this host; refusing the push" >&2\n  exit 1' $'is not installed on this host; refusing the push" >&2\n  exit 0'
 mut M2-never-calls-pass      'exec "$P" "$@"'                  'exit 0'
 mut M3-drops-args            'exec "$P" "$@"'                  'exec "$P"'
 mut M4-pass-rc-ignored       'exec "$P" "$@"'                  '"$P" "$@"; exit 0'
@@ -39,6 +39,10 @@ mut M5-default-not-home      '$HOME/.claude/scripts/pd-prepush' '/usr/local/bin/
 mut M6-seam-ignored          '${PD_PREPUSH:-$HOME/.claude/scripts/pd-prepush}' '$HOME/.claude/scripts/pd-prepush'
 mut M7-exists-not-exec       '[ ! -x "$P" ]'                   '[ ! -e "$P" ]'
 mut M8-stdin-dropped         'exec "$P" "$@"'                  'exec "$P" "$@" </dev/null'
+mut M9-empty-seam-falls-through 'if [ "${PD_PREPUSH+set}" = set ] && [ -z "$PD_PREPUSH" ]; then' 'if false; then'
+mut M10-home-unset-not-refused  '[ -n "${HOME:-}" ] ||' 'true ||'
+mut M12-home-empty-passes        '[ -n "${HOME:-}" ] ||' '[ -n "${HOME+x}" ] ||'
+mut M11-delete-line-dropped     'exec "$P" "$@"'               'exec "$P" "$@" < <(sed "/^(delete)/d")'
 
 echo "perturb-pre-push-hook: $red/$total RED, $problems not red"
 [ "$problems" = 0 ] && [ "$red" = "$total" ]
