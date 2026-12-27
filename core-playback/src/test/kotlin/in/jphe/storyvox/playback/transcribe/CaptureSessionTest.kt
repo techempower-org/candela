@@ -137,6 +137,19 @@ class CaptureSessionTest {
         assertEquals(listOf("sleep", "in", "twenty"), emitted)
     }
 
+    @Test fun `run reports the end once, after the flushed tail`() = runTest {
+        val stream = FakeStream()
+        val s = CaptureSession(stream, SilenceGate(rmsThreshold = 0.1f, silenceToCloseMs = 1_000L), { clock }, { emitted += "END" }) { words, _ -> emitted += words }
+        val job = launch {
+            var first = true
+            s.run { buf -> if (first) { first = false; stream.text = "sleep in twenty"; loud.copyInto(buf); loud.size } else awaitCancellation() }
+        }
+        advanceUntilIdle()
+        job.cancel()
+        advanceUntilIdle()
+        assertEquals(listOf("sleep", "in", "twenty", "END"), emitted)
+    }
+
     @Test fun `stopping with nothing said emits nothing`() = runTest {
         val s = session(FakeStream())
         s.finish()

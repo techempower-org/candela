@@ -26,6 +26,8 @@ internal class CaptureSession(
     private val stream: AsrStream,
     private val gate: SilenceGate,
     private val now: () -> Long,
+    /** Called once at the very end of [run], after the flush (STUB for the red proof: not called yet). */
+    private val onEnded: suspend () -> Unit = {},
     private val emit: suspend (words: List<String>, confidence: Float) -> Unit,
 ) {
     private val extractor = AsrWordExtractor()

@@ -32,6 +32,30 @@ class ListenOnceTest {
         assertEquals("sleep in twenty", heard)
     }
 
+    @Test fun `a tail that arrives well after stopAndFlush returned is still part of the answer when the end marker follows it`() = runTest {
+        val flow = MutableSharedFlow<RecognizedWord>(extraBufferCapacity = 64)
+        val source = object : RecognizedWordSource {
+            override val words: Flow<RecognizedWord> = flow.asSharedFlow()
+            override fun start() { backgroundScope.launch { delay(200); flow.emit(RecognizedWord("sleep")); delay(100); flow.emit(RecognizedWord("in")) } }
+            override fun stop() = Unit
+            override suspend fun stopAndFlush() {
+                // returns at once; the tail and the end marker are delivered a moment later, as a collector on another thread would see them
+                backgroundScope.launch { delay(200); flow.emit(RecognizedWord("twenty")); flow.emit(RecognizedWord.END) }
+            }
+        }
+        assertEquals("sleep in twenty", listenOnceFrom(source, backgroundScope) { currentTime })
+    }
+
+    @Test fun `without an end marker the pass still returns, after a bounded wait, with what it heard`() = runTest {
+        val flow = MutableSharedFlow<RecognizedWord>(extraBufferCapacity = 64)
+        val source = object : RecognizedWordSource {
+            override val words: Flow<RecognizedWord> = flow.asSharedFlow()
+            override fun start() { backgroundScope.launch { delay(200); flow.emit(RecognizedWord("sleep")) } }
+            override fun stop() = Unit
+        }
+        assertEquals("sleep", listenOnceFrom(source, backgroundScope) { currentTime })
+    }
+
     @Test fun `a source with nothing to flush returns what it heard`() = runTest {
         val source = object : RecognizedWordSource {
             private val flow = MutableSharedFlow<RecognizedWord>(extraBufferCapacity = 64)
