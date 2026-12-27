@@ -62,6 +62,6 @@ object VoiceTitleSearch {
         val distinct = dedupe(inOrder)
         // sortedByDescending is stable: equal ranks keep the order above
         // a hit whose title does not contain what was said is noise to the ear, so rank 0 is dropped (as choose() does)
-        return distinct.filter { VoiceTitles.rank(q, it.title) > 0 }.sortedByDescending { VoiceTitles.rank(q, it.title) }.take(MAX_RESULTS)
+        return distinct.sortedByDescending /* MUTANT R */ { VoiceTitles.rank(q, it.title) }.take(MAX_RESULTS)
     }
 }
