@@ -70,6 +70,8 @@ class VoiceLoop(
      * The results for a title that is not in the library, never more than the bound (plus a second for the call to
      * return): a search that throws, hangs or finds nothing is an empty list. The handler installed here is where an
      * Error from a source goes ([onSourceError]); without it the Error would end the process.
+     * Any CancellationException is read as the pass being cancelled and rethrown: a withTimeout added inside a source
+     * would end the pass as a cancel, not as an empty result.
      */
     private suspend fun searchBounded(query: String): List<VoiceResult> = try {
         withTimeoutOrNull(VoiceTitleSearch.BOUND_MS + SEARCH_GRACE_MS) {
@@ -85,8 +87,10 @@ class VoiceLoop(
         var wasPlaying = false
         var leaveAlone = false
         suspend fun act(c: VoiceCommand, say: String) {
-            if (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing || c is VoiceCommand.PlayTitle || c is VoiceCommand.PlayFeed) leaveAlone = true
             val ok = hands.perform(c)
+            // the narration is left alone only when the command took effect: a play that failed (a book with no chapters,
+            // offline) must not leave the old narration paused with nothing playing (#1947 r1)
+            if (ok && (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing || c is VoiceCommand.PlayTitle || c is VoiceCommand.PlayFeed)) leaveAlone = true
             hands.speak(if (ok) say else VoiceDialogue.failed(c))
         }
         try {
