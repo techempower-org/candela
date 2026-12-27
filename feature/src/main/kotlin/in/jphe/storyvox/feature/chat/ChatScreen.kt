@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -148,6 +149,16 @@ fun ChatScreen(
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.chat_back_button_cd),
+                        )
+                    }
+                },
+                actions = {
+                    // voice-first slice 6: read every finished reply aloud
+                    val autoRead by viewModel.autoReadAloud.collectAsStateWithLifecycle()
+                    IconToggleButton(checked = autoRead, onCheckedChange = viewModel::setAutoReadAloud) {
+                        Icon(
+                            Icons.Outlined.VolumeUp,
+                            contentDescription = stringResource(if (autoRead) R.string.readaloud_stop else R.string.readaloud_action),
                         )
                     }
                 },
