@@ -14,7 +14,7 @@ ok()  { echo "PASS: $*"; pass=$((pass + 1)); }
 bad() { echo "FAIL: $*"; fail=$((fail + 1)); }
 T=$(mktemp -d "${XDG_RUNTIME_DIR:-$HOME/.cache}/test-pre-push-hook.XXXXXX") || { echo "FAIL: mktemp"; exit 1; }
 trap 'rm -rf -- "$T"' EXIT
-# The installed pass is found BEFORE HOME moves to the fixture (override: PD_PREPUSH_UNDER_TEST).
+# The installed pass is found BEFORE HOME moves to the fixture (override: PD_PREPUSH_UNDER_TEST); it is only read.
 REAL_PP=${PD_PREPUSH_UNDER_TEST:-$HOME/.claude/scripts/pd-prepush}
 export HOME="$T/home" XDG_CONFIG_HOME="$T/home/.config" GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
 unset PD_PREPUSH PD_SCAN PD_SCAN_CONTACTS PD_SCAN_ALLOW PD_PREPUSH_MODE_FILE
@@ -64,6 +64,28 @@ head=$(git -C "$T/w" rev-parse HEAD)
 { [ "$r" = 0 ] && [ "$(tip)" = "$head" ]; } && ok "a pass that exits 0 lets the push through" || bad "pass rc 0: push rc $r"
 { grep -qx "args:2:origin:$T/remote.git" "$STUB_LOG" && grep -q "^HEAD $head refs/heads/main 0\{40\}$" "$STUB_LOG"; } \
   && ok "the pass gets git's remote name, URL and ref line" || bad "the pass got: $(tr '\n' '|' < "$STUB_LOG" 2>/dev/null)"
+
+# an empty PD_PREPUSH is a mistake, not "use the default": the hook refuses and says so (r2)
+PD_PREPUSH="" push; r=$?
+{ [ "$r" != 0 ] && grep -q "PD_PREPUSH is set but empty" "$T/out"; } \
+  && ok "an empty PD_PREPUSH refuses and says it is empty" || bad "empty PD_PREPUSH: rc $r: $(tail -n 2 "$T/out" | tr '\n' '|')"
+# HOME unset: the default path cannot be built, the hook refuses in its own words
+HOME_SAVE=$HOME; unset HOME
+git -C "$T/w" push -q origin HEAD:refs/heads/main > "$T/out" 2>&1; r=$?
+export HOME=$HOME_SAVE
+{ [ "$r" != 0 ] && grep -q "HOME is not set or empty" "$T/out"; } \
+  && ok "HOME unset refuses and says so" || bad "HOME unset: rc $r: $(tail -n 2 "$T/out" | tr '\n' '|')"
+# HOME set but EMPTY refuses too (r3: a check that only tests for "unset" lets it through to a path under /)
+HOME= git -C "$T/w" push -q origin HEAD:refs/heads/main > "$T/out" 2>&1; r=$?
+{ [ "$r" != 0 ] && grep -q "HOME is not set or empty" "$T/out"; } \
+  && ok "HOME set but empty refuses and says so" || bad "HOME empty: rc $r: $(tail -n 2 "$T/out" | tr '\n' '|')"
+# stdin on a DELETE line reaches the pass byte for byte (the new-branch line alone does not pin that)
+PD_PREPUSH="$T/stub" git -C "$T/w" push -q origin HEAD:refs/heads/side > /dev/null 2>&1 || true
+side=$(git -C "$T/remote.git" rev-parse -q --verify refs/heads/side || echo none)
+rm -f "$STUB_LOG"
+STUB_RC=0 PD_PREPUSH="$T/stub" git -C "$T/w" push -q origin :refs/heads/side > "$T/out" 2>&1; r=$?
+{ [ "$r" = 0 ] && grep -qx "(delete) 0\{40\} refs/heads/side $side" "$STUB_LOG"; } \
+  && ok "a delete line reaches the pass exactly: (delete), the zero id, the ref, the old id" || bad "delete line: rc $r, the pass got: $(tr '\n' '|' < "$STUB_LOG" 2>/dev/null)"
 
 # --- Part B: the installed pass, end to end ---
 if [ ! -x "$REAL_PP" ] || [ ! -x "$(dirname "$REAL_PP")/pd-scan" ]; then
