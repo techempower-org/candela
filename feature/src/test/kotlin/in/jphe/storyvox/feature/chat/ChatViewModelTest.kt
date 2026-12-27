@@ -534,7 +534,7 @@ class ChatViewModelTest {
         session.tokens = listOf("Second reply.")
         vm.send("two")
         advanceUntilIdle()                               // B started (its speak call has returned)
-        playback.recap.value = UiRecapPlaybackState.Idle // the late Idle for A clears the reading text
+        playback.recap.value = UiRecapPlaybackState.Idle // the late Idle for A: ignored, B's own Speaking was not seen yet
         advanceUntilIdle()
 
         vm.setAutoReadAloud(false)
