@@ -188,9 +188,13 @@ internal suspend fun listenOnceFrom(
     val words = mutableListOf<String>()
     var lastWordAt = 0L
     val ended = kotlinx.coroutines.CompletableDeferred<Unit>()
+    // an END counts only once THIS pass has asked its capture to stop: one from an earlier capture still flushing (the
+    // reader's plain stop() just before) can reach this collector while the pass is listening, and must not end the
+    // drain with this pass's tail still to come (#1942 r2)
+    @Volatile var flushing = false
     val collector = scope.launch {
         mic.words.collect {
-            if (it.end) ended.complete(Unit) else { synchronized(words) { words += it.text }; lastWordAt = now() }
+            if (it.end) { if (flushing) ended.complete(Unit) } else { synchronized(words) { words += it.text }; lastWordAt = now() }
         }
     }
     val started = now()
@@ -207,9 +211,12 @@ internal suspend fun listenOnceFrom(
     } finally {
         // stop capture and wait (bounded) for its held-back last word, let the collector take it, then stop collecting
         withContext(NonCancellable) {
+            flushing = true
             mic.stopAndFlush()
             // the source says when it has emitted its last word (RecognizedWord.END); the wait is only a bound for a
-            // source that never does
+            // source that never does. With no permission or no model the capture never runs and sends none, so that
+            // pass pays the whole bound: 500 ms on top of the 6 s of silence it has already waited (FIRST_WORD_MS), and
+            // it hears nothing either way
             withTimeoutOrNull(MicWordsEars.DRAIN_MS) { ended.await() }
             collector.cancel()
         }
