@@ -52,7 +52,7 @@ internal class CaptureSession(
 
     /** Emits the held-back tail of an utterance still in flight, once; a no-op when nothing is in flight. */
     suspend fun finish() {
-        // STUB (red proof): does not flush
+        if (feeding) flushTail()
     }
 
     private suspend fun flushTail() {
