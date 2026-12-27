@@ -59,6 +59,7 @@ object VoiceTitleSearch {
         // read now, so nothing that arrives after the bound can change the answer
         val inOrder = sources.indices.flatMap { done[it].orEmpty() }
         scope.cancel()   // whatever has not come back by the bound is dropped, without waiting for it to stop
+        jobs.joinAll() /* MUTANT S */
         val distinct = dedupe(inOrder)
         // sortedByDescending is stable: equal ranks keep the order above
         // a hit whose title does not contain what was said is noise to the ear, so rank 0 is dropped (as choose() does)
