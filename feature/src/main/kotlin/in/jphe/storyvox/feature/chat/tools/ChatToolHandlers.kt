@@ -221,7 +221,7 @@ class ChatToolHandlers(
         val limit = (args["limit"]?.jsonPrimitive?.intOrNull ?: StoryvoxToolSpecs.SEARCH_LIMIT_DEFAULT)
             .coerceIn(1, StoryvoxToolSpecs.SEARCH_LIMIT_MAX)
 
-        val searchable = SearchableSources.filter(sourceRegistry.descriptors, emptyMap()) /* MUTANT M1 */
+        val searchable = SearchableSources.filter(sourceRegistry.descriptors, enabledMap())
         if (searchable.isEmpty()) {
             return ToolResult.Error(
                 "No searchable sources are enabled right now — turn some " +
