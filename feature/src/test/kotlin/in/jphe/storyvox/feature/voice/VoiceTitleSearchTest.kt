@@ -1,6 +1,11 @@
 package `in`.jphe.storyvox.feature.voice
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -88,5 +93,19 @@ class VoiceTitleSearchTest {
     @Test fun `a hit whose title does not contain what was said is not offered`() = runTest {
         val a = src("A", r("1", "Mother of Learning"), r("2", "Something Else Entirely"))
         assertEquals(listOf("1"), VoiceTitleSearch.search("learning", listOf(a)).map { it.fictionId })
+    }
+
+    @Test fun `cancelling the caller mid-search cancels the sources too`() = runTest {
+        // r3: the sources run in a scope of their own, so the caller's cancellation does not reach them by itself
+        var observed = false
+        val cooperating = VoiceSearchSource("A") {
+            try { delay(20_000); listOf(r("1", "X")) } catch (e: CancellationException) { observed = true; throw e }
+        }
+        val caller = launch { VoiceTitleSearch.search("x", listOf(cooperating)) }
+        advanceTimeBy(1_000)
+        runCurrent()
+        caller.cancel()
+        advanceUntilIdle()
+        assertEquals(true, observed)
     }
 }
