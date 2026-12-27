@@ -1,6 +1,7 @@
 package `in`.jphe.storyvox.feature.voice
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -8,6 +9,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.coroutineContext
 import java.util.concurrent.ConcurrentHashMap
 
@@ -38,6 +40,9 @@ object VoiceTitleSearch {
         query: String,
         sources: List<VoiceSearchSource>,
         boundMs: Long = BOUND_MS,
+        // Where the sources run. null = the caller's dispatcher (the virtual-time tests). The phone passes Dispatchers.IO:
+        // on a caller with one thread, a source that blocks would otherwise hold the caller past the bound too (#1945 r3).
+        sourceDispatcher: CoroutineDispatcher? = null,
     ): List<VoiceResult> {
         val q = VoiceCommandParser.normalise(query)
         if (q.isEmpty()) return emptyList()
@@ -47,9 +52,10 @@ object VoiceTitleSearch {
         // (#1945 r2). Its thread, if it blocks one, is not freed by this; only the caller is. A late result is ignored.
         // Because the scope is not the caller's child, the caller's own cancellation does not reach it: the finally
         // below does (#1945 r3). An Error thrown by a source (out of memory, a broken invariant) is deliberately not
-        // caught here and, with no handler in this scope, goes to the thread's uncaught-exception handler (on Android
-        // that ends the process), not to the caller; the handler is the caller's wiring (P3), not this function's.
-        val scope = CoroutineScope(coroutineContext.minusKey(Job) + SupervisorJob())
+        // caught here. It goes to a CoroutineExceptionHandler in the caller's context if there is one (the voice loop
+        // installs one, #1908 P3), else to the thread's uncaught-exception handler (on Android that ends the process). It
+        // never reaches the caller as a throw.
+        val scope = CoroutineScope(coroutineContext.minusKey(Job) + (sourceDispatcher ?: EmptyCoroutineContext) + SupervisorJob())
         val inOrder = try {
             val jobs = sources.mapIndexed { i, source ->
                 scope.launch {

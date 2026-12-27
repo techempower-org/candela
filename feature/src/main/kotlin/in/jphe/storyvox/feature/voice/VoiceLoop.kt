@@ -1,10 +1,12 @@
 package `in`.jphe.storyvox.feature.voice
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The loop's ears: listen once and return what was said, or null for silence. */
 interface VoiceEars {
@@ -36,6 +38,8 @@ interface VoiceHands {
     suspend fun lastNote(): VoiceNote? = null
     /** Library books that might match a spoken title; none by default. */
     suspend fun findBooks(query: String): List<VoiceBook> = emptyList()
+    /** Results for a title that is not in the library, from the sources the user has switched on; none by default. */
+    suspend fun searchTitle(query: String): List<VoiceResult> = emptyList()
     /** Pause narration so the mic does not hear the book and the reply is not talked over; true if it was playing. */
     suspend fun pauseNarration(): Boolean
     suspend fun resumeNarration()
@@ -47,7 +51,12 @@ interface VoiceHands {
  * Narration resumes afterwards unless the user's own command was Play, Pause or a briefing change. Pure logic over
  * two seams, so it runs in a JVM test; the phone wires them to the recogniser and the player.
  */
-class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
+class VoiceLoop(
+    private val ears: VoiceEars,
+    private val hands: VoiceHands,
+    /** Told of anything a search source throws that is not an Exception (an Error): it never reaches the pass itself. */
+    private val onSourceError: (Throwable) -> Unit = {},
+) {
     /** A preparation that throws is a failed one, said as such; a cancel stays a cancel. */
     private suspend fun quietly(step: suspend () -> Boolean): Boolean = try {
         step()
@@ -57,12 +66,31 @@ class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
         false
     }
 
+    /**
+     * The results for a title that is not in the library, never more than the bound (plus a second for the call to
+     * return): a search that throws, hangs or finds nothing is an empty list. The handler installed here is where an
+     * Error from a source goes ([onSourceError]); without it the Error would end the process.
+     * Any CancellationException is read as the pass being cancelled and rethrown: a withTimeout added inside a source
+     * would end the pass as a cancel, not as an empty result.
+     */
+    private suspend fun searchBounded(query: String): List<VoiceResult> = try {
+        withTimeoutOrNull(VoiceTitleSearch.BOUND_MS + SEARCH_GRACE_MS) {
+            withContext(CoroutineExceptionHandler { _, t -> onSourceError(t) }) { hands.searchTitle(query) }
+        } ?: emptyList()
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        emptyList()
+    }
+
     suspend fun runOnce() {
         var wasPlaying = false
         var leaveAlone = false
         suspend fun act(c: VoiceCommand, say: String) {
-            if (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing || c is VoiceCommand.PlayTitle || c is VoiceCommand.PlayFeed) leaveAlone = true
             val ok = hands.perform(c)
+            // the narration is left alone only when the command took effect: a play that failed (a book with no chapters,
+            // offline) must not leave the old narration paused with nothing playing (#1947 r1)
+            if (ok && (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing || c is VoiceCommand.PlayTitle || c is VoiceCommand.PlayFeed)) leaveAlone = true
             hands.speak(if (ok) say else VoiceDialogue.failed(c))
         }
         try {
@@ -80,8 +108,31 @@ class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
             }
             val heard = ears.listenOnce()
             val titleQ = VoiceCommandParser.titleQuery(heard)
+            val books = if (titleQ != null) hands.findBooks(titleQ) else emptyList()
+            if (titleQ != null && VoiceTitles.choose(titleQ, books) == TitleChoice.None) {
+                // not in the library: search the switched-on sources, offer, take a pick, confirm, play (#1908 S2, P3)
+                val results = searchBounded(titleQ)
+                if (results.isEmpty()) { hands.speak(VoiceSearchDialogue.notFound(titleQ)); return }
+                hands.speak(VoiceSearchDialogue.offer(results))
+                val chosen: VoiceResult = if (results.size == 1) results[0] else {
+                    var pick = VoicePicks.parse(ears.listenOnce(), results.size)
+                    if (pick == VoicePick.Unknown) {   // one more try, then give up
+                        hands.speak(VoiceSearchDialogue.reprompt(results.size))
+                        pick = VoicePicks.parse(ears.listenOnce(), results.size)
+                    }
+                    if (pick !is VoicePick.Choose) { hands.speak(VoiceDialogue.CANCELLED); return }
+                    results[pick.number - 1].also { hands.speak(VoiceSearchDialogue.pickConfirm(it)) }
+                }
+                val cmd = VoiceCommand.PlayTitle(chosen.fictionId, chosen.title)
+                when (val answer = VoiceDialogue.confirm(ears.listenOnce(), cmd)) {
+                    is VoiceTurn.Do -> act(answer.command, answer.text)
+                    is VoiceTurn.Say -> hands.speak(answer.text)
+                    is VoiceTurn.Confirm -> error("a confirmation is never confirmed again")
+                }
+                return
+            }
             val first = if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadLastNote) VoiceDialogue.noteTurn(hands.lastNote())
-                else if (titleQ != null) VoiceDialogue.titleTurn(titleQ, hands.findBooks(titleQ)) else VoiceDialogue.hear(heard, hands.facts())
+                else if (titleQ != null) VoiceDialogue.titleTurn(titleQ, books) else VoiceDialogue.hear(heard, hands.facts())
             when (val turn = first) {
                 is VoiceTurn.Say -> hands.speak(turn.text)
                 is VoiceTurn.Do -> act(turn.command, turn.text)
@@ -98,5 +149,9 @@ class VoiceLoop(private val ears: VoiceEars, private val hands: VoiceHands) {
             // the pass can end by cancellation (the activity destroyed during a download): resume all the same
             if (wasPlaying && !leaveAlone) withContext(NonCancellable) { hands.resumeNarration() }
         }
+    }
+
+    private companion object {
+        const val SEARCH_GRACE_MS = 1_000L
     }
 }
