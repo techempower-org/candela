@@ -117,7 +117,7 @@ class VoicePacedScrollController internal constructor(
         _wristLines.value = WristLines.EMPTY
         // UNDISPATCHED: the capture is stopped (and the handle to it taken) right here, before a start() can follow;
         // only the wait for its flush is deferred, so this stop can never cancel a session started after it (#1939 r4)
-        scope.launch { /* MUTANT M3 */
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             wordSource.stopAndFlush()
             yield()
             collector?.cancel()
