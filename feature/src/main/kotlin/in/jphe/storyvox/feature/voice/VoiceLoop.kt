@@ -112,7 +112,7 @@ class VoiceLoop(
                 hands.speak(VoiceSearchDialogue.offer(results))
                 val chosen: VoiceResult = if (results.size == 1) results[0] else {
                     var pick = VoicePicks.parse(ears.listenOnce(), results.size)
-                    if (pick == VoicePick.Unknown) {   // one more try, then give up
+                    if (false) {   // one more try, then give up
                         hands.speak(VoiceSearchDialogue.reprompt(results.size))
                         pick = VoicePicks.parse(ears.listenOnce(), results.size)
                     }
