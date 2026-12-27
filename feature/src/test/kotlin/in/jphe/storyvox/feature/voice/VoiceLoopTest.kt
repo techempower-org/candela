@@ -181,7 +181,8 @@ class VoiceLoopTest {
     @Test fun `a command that did not take effect says so, not its success line`() {
         val h = Hands().also { it.ok = false }
         runBlocking { VoiceLoop(Ears("play briefing", "yes"), h).runOnce() }
-        assertEquals(listOf("pauseNarr", "say:Play your briefing. Say yes.", "do:PlayBriefing", "say:${VoiceDialogue.FAILED}"), h.log)
+        // nothing started, so the narration the pass paused comes back (#1947 r1: it used to stay paused with nothing playing)
+        assertEquals(listOf("pauseNarr", "say:Play your briefing. Say yes.", "do:PlayBriefing", "say:${VoiceDialogue.FAILED}", "resumeNarr"), h.log)
     }
 
     @Test fun `narration resumes after a seek but is left alone after the user's own Pause`() {

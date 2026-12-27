@@ -238,7 +238,11 @@ object VoiceDialogue {
     }
 
     /** What is said when [c] could not be done (perform returned false): an empty feed has its own line. */
-    fun failed(c: VoiceCommand): String = if (c == VoiceCommand.PlayFeed) "Your feed is empty." else FAILED
+    fun failed(c: VoiceCommand): String = when (c) {
+        VoiceCommand.PlayFeed -> "Your feed is empty."
+        is VoiceCommand.PlayTitle -> "Sorry, I could not play ${c.title}."
+        else -> FAILED
+    }
     /** Slice 3: the reply to "play <query>" given the library's books. */
     fun titleTurn(query: String, books: List<VoiceBook>): VoiceTurn = when (val c = VoiceTitles.choose(query, books)) {
         TitleChoice.None -> VoiceTurn.Say("I could not find $query in your library.")

@@ -3,7 +3,12 @@ package `in`.jphe.storyvox.feature.voice
 import `in`.jphe.storyvox.data.briefing.BriefingPlanner
 import `in`.jphe.storyvox.data.notes.NotesRepository
 import `in`.jphe.storyvox.data.notes.TranscriptionStatus
+import `in`.jphe.storyvox.data.repository.FictionRepository
 import `in`.jphe.storyvox.data.repository.FollowsRepository
+import `in`.jphe.storyvox.data.source.model.FictionResult
+import `in`.jphe.storyvox.data.source.model.SearchQuery
+import `in`.jphe.storyvox.feature.api.SettingsRepositoryUi
+import `in`.jphe.storyvox.feature.sources.SearchableSources
 import `in`.jphe.storyvox.data.source.FictionSourceIdResolver
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
 import `in`.jphe.storyvox.feature.feed.FeedLogic
@@ -78,6 +83,8 @@ class PlayerVoiceHands @Inject constructor(
     private val resolver: AutoPlaybackResolver,
     private val libraryRepo: LibraryRepository,
     private val notes: NotesRepository,
+    private val fictions: FictionRepository,
+    private val settings: SettingsRepositoryUi,
 ) : VoiceHands {
     // one pass at a time: the sleep timer as the pass found it, and whether the pass itself set or cancelled one
     @Volatile private var timerAtPauseMs: Long? = null
@@ -98,6 +105,22 @@ class PlayerVoiceHands @Inject constructor(
         val library = runCatching { libraryRepo.snapshot() }.getOrDefault(emptyList()).map { VoiceBook(it.id, it.title) }
         val followed = runCatching { follows.snapshot() }.getOrDefault(emptyList()).map { VoiceBook(it.id, it.title) }
         return (library + followed).distinctBy { it.id }
+    }
+
+    /**
+     * A title that is not in the library: the sources the user has switched on that search ([SearchableSources], the
+     * chat tool's rule), each through the repository call the Search screen uses (which caches its hits as rows, so a
+     * pick can be played), in registry order, on Dispatchers.IO so a source that blocks cannot hold the pass (#1945 r3).
+     */
+    override suspend fun searchTitle(query: String): List<VoiceResult> {
+        val enabled = runCatching { settings.settings.first().sourcePluginsEnabled }.getOrDefault(emptyMap())
+        val sources = SearchableSources.filter(registry.all, enabled).map { d ->
+            VoiceSearchSource(d.displayName) { term ->
+                (fictions.search(SearchQuery(term = term), d.id) as? FictionResult.Success)?.value?.items.orEmpty()
+                    .map { VoiceResult(it.id, it.title, it.author, d.displayName) }
+            }
+        }
+        return VoiceTitleSearch.search(query, sources, sourceDispatcher = Dispatchers.IO)
     }
 
     /** The newest note (the list is ordered by updatedAt, newest first); its words are the body, else the transcript. */
@@ -145,7 +168,9 @@ class PlayerVoiceHands @Inject constructor(
                 ok = briefingQueue.startWith(items = FeedLogic.queue(rows), startIndex = 0, advanceOnChapterDone = true)
             }
             is VoiceCommand.PlayTitle -> {
-                val t = resolver.targetForBook(command.fictionId)
+                var t = resolver.targetForBook(command.fictionId)
+                // a book found by search has a row but no chapters yet: fetch its detail once, then ask again
+                if (t == null) { runCatching { fictions.refreshDetail(command.fictionId) }; t = resolver.targetForBook(command.fictionId) }
                 if (t != null) playback.startListening(t.fictionId, t.chapterId, t.charOffset, autoPlay = true) else ok = false
             }
             VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> Unit   // answered, never performed
