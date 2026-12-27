@@ -38,7 +38,7 @@ internal class CaptureJobs(private val scope: CoroutineScope, private val body: 
             // fairly and a waiter that is cancelled never holds it, so a start cancelled in the queue cannot let a later
             // one jump ahead). The wait is bounded: a flush that never ends must not block the next start for good.
             val locked = withTimeoutOrNull(MAX_START_WAIT_MS) { gate.lock(); true } ?: false
-            try { body() } finally { if (locked) gate.unlock() }
+            try { body() } finally { /* MUTANT M4: no unlock */ }
         }
         return true
     }
