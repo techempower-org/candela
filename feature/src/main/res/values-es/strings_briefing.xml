@@ -37,5 +37,8 @@
     <!-- #1847 — spoken per-item intros. -->
     <string name="briefing_intros_header">Entre elementos</string>
     <string name="briefing_intros_toggle">Decir de dónde viene cada elemento</string>
+    <string name="briefing_intro_first">De %1$s: %2$s.</string>
+    <string name="briefing_intro_next">A continuación, de %1$s: %2$s.</string>
+    <string name="briefing_intro_last">Por último, de %1$s: %2$s.</string>
     <string name="briefing_intros_hint">Antes de cada elemento, una breve introducción con tu voz, como «A continuación, de Hacker News: …».</string>
 </resources>

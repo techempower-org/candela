@@ -31,6 +31,7 @@ class SpokenBriefingIntros(
     private val speak: suspend (String) -> Unit,
 ) : BriefingIntros {
     override suspend fun speakBefore(item: BriefingItem, index: Int, total: Int) {
-        // red-first stub: says nothing yet
+        if (!enabled()) return
+        speak(briefingIntroFor(item, index, total, labelOf, templates()))
     }
 }

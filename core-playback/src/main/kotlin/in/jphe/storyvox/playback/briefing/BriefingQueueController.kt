@@ -5,6 +5,7 @@ import `in`.jphe.storyvox.data.briefing.BriefingConfig
 import `in`.jphe.storyvox.data.briefing.BriefingItem
 import `in`.jphe.storyvox.playback.PlaybackController
 import `in`.jphe.storyvox.playback.PlaybackUiEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
@@ -62,12 +64,15 @@ class BriefingQueueController(
         builder: BriefingBuilder,
         sessionStore: BriefingSettingsStore,
         itemPlayer: BriefingItemPlayer,
+        intros: BriefingIntros,
     ) : this(
         controller,
         builder,
         CoroutineScope(SupervisorJob() + Dispatchers.Default),
         sessionStore,
         itemPlayer = itemPlayer,
+        intros = intros,
+        onProblem = { android.util.Log.w("BriefingQueue", it) },
     ) {
         scope.launch { restore() }
     }
@@ -82,6 +87,9 @@ class BriefingQueueController(
 
     /** The advance trigger of the active briefing, kept so it can be saved and restored. */
     private var advanceOnChapterDone: Boolean = false
+
+    /** Bumped by [stop]: an intro that finishes after a stop belongs to a briefing that is gone. */
+    private var generation: Int = 0
 
     /** Serializes store writes; each write saves the state current when it runs. */
     private val persistLock = Mutex()
@@ -181,6 +189,7 @@ class BriefingQueueController(
 
     /** Stop the briefing and detach the advance listener. Does not stop the player. */
     fun stop() {
+        generation++
         listenerJob?.cancel()
         listenerJob = null
         _session.value = null
@@ -203,8 +212,25 @@ class BriefingQueueController(
 
     /** Start the current item through [itemPlayer] (#1810: never a bare play()). */
     private suspend fun playCurrent() {
-        val item = _session.value?.current ?: return
+        val session = _session.value ?: return
+        val item = session.current ?: return
+        val gen = generation
+        speakIntro(item, session.index, session.items.size)
+        // Stopped (or restarted) while the intro was speaking: that item is no longer wanted.
+        if (gen != generation || _session.value == null) return
         itemPlayer.playItem(item.fictionId, item.chapterId)
+    }
+
+    /** #1847: the intro before [item]; a failure, an overrun or a skip never holds the item back (#1810). */
+    private suspend fun speakIntro(item: BriefingItem, index: Int, total: Int) {
+        try {
+            val done = withTimeoutOrNull(INTRO_TIMEOUT_MS) { intros.speakBefore(item, index, total) }
+            if (done == null) onProblem("#1847 intro before ${item.chapterId} timed out; playing without it")
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            onProblem("#1847 intro before ${item.chapterId} failed: ${e.javaClass.simpleName}")
+        }
     }
 
     internal companion object {
