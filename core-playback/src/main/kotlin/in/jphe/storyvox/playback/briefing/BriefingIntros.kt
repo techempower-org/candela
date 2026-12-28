@@ -12,6 +12,9 @@ import `in`.jphe.storyvox.data.briefing.briefingIntroFor
 fun interface BriefingIntros {
     suspend fun speakBefore(item: BriefingItem, index: Int, total: Int)
 
+    /** Stop an intro that is being spoken (the briefing was stopped). Default: nothing to stop. */
+    fun cancelSpeech() {}
+
     companion object {
         /** No intros (the default, and what tests that are not about intros use). */
         val None = BriefingIntros { _, _, _ -> }
@@ -29,7 +32,12 @@ class SpokenBriefingIntros(
     private val labelOf: (String) -> String?,
     private val templates: () -> BriefingIntroTemplates,
     private val speak: suspend (String) -> Unit,
+    private val stopSpeaking: () -> Unit = {},
 ) : BriefingIntros {
+    override fun cancelSpeech() {
+        // red-first stub: stops nothing yet
+    }
+
     override suspend fun speakBefore(item: BriefingItem, index: Int, total: Int) {
         if (!enabled()) return
         speak(briefingIntroFor(item, index, total, labelOf, templates()))

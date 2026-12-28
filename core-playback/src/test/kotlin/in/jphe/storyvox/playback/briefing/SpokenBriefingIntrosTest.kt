@@ -24,11 +24,13 @@ class SpokenBriefingIntrosTest {
         val throwOnSpeak: Boolean = false,
     ) {
         val said = mutableListOf<String>()
+        val stops = mutableListOf<String>()
         val intros = SpokenBriefingIntros(
             enabled = { on },
             labelOf = { labels[it] },
             templates = { templates },
             speak = { if (throwOnSpeak) throw IllegalStateException("engine gone"); said += it },
+            stopSpeaking = { stops += "stop" },
         )
     }
 
@@ -53,6 +55,12 @@ class SpokenBriefingIntrosTest {
         val h = Harness(templates = templates)
         h.intros.speakBefore(item(1, source = "rss-7"), 0, 1)
         assertEquals(listOf("From rss-7: Item 1."), h.said)
+    }
+
+    @Test fun `cancelling an intro stops the speech`() {
+        val h = Harness(templates = templates)
+        h.intros.cancelSpeech()
+        assertEquals(listOf("stop"), h.stops)
     }
 
     @Test fun `a failing speech is the caller's to handle`() = runTest {

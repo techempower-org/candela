@@ -11,6 +11,7 @@ import `in`.jphe.storyvox.playback.PlaybackUiEvent
 import `in`.jphe.storyvox.playback.SleepTimerMode
 import `in`.jphe.storyvox.playback.diagnostics.WaitReason
 import `in`.jphe.storyvox.playback.tts.RecapPlaybackState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -226,44 +227,71 @@ class BriefingQueueControllerTest {
 
     // ─── #1847 spoken intros ────────────────────────────────────────────────
 
-    /** Log of intro and play calls in the order they happened. */
+    /** Log of pause, intro and play calls in the order they happened. */
     private fun introQueue(
         scope: kotlinx.coroutines.CoroutineScope,
         log: MutableList<String>,
         problems: MutableList<String> = mutableListOf(),
+        prefetches: MutableList<String> = mutableListOf(),
+        cancels: MutableList<String> = mutableListOf(),
+        controller: RecordingController = RecordingController(onPause = { log += "pause" }),
         intro: suspend (BriefingItem, Int, Int) -> Unit = { i, idx, total -> log += "intro:${i.chapterId}@$idx/$total" },
     ) = BriefingQueueController(
-        RecordingController(),
+        controller,
         FakeBuilder((1..3).map(::item)),
         scope,
-        itemPlayer = BriefingItemPlayer { _, c -> log += "play:$c" },
-        intros = BriefingIntros { i, idx, total -> intro(i, idx, total) },
+        itemPlayer = object : BriefingItemPlayer {
+            override suspend fun playItem(fictionId: String, chapterId: String) { log += "play:$chapterId" }
+            override suspend fun prefetch(fictionId: String, chapterId: String) { prefetches += chapterId }
+        },
+        intros = object : BriefingIntros {
+            override suspend fun speakBefore(item: BriefingItem, index: Int, total: Int) = intro(item, index, total)
+            override fun cancelSpeech() { cancels += "cancel" }
+        },
         onProblem = { problems += it },
     )
 
-    @Test fun `the intro is spoken before its item plays, with the position`() = runTest {
+    @Test fun `the narration is paused, then the intro is spoken, then the item plays`() = runTest {
         val log = mutableListOf<String>()
         val queue = introQueue(backgroundScope, log)
         queue.start(BriefingConfig(emptyList()))
         runCurrent()
-        assertEquals(listOf("intro:c1@0/3", "play:c1"), log)
+        assertEquals(listOf("pause", "intro:c1@0/3", "play:c1"), log)
     }
 
     @Test fun `the next item gets its intro after the previous one finishes`() = runTest {
         val log = mutableListOf<String>()
-        val controller = RecordingController()
-        val queue = BriefingQueueController(
-            controller,
-            FakeBuilder((1..3).map(::item)),
-            backgroundScope,
-            itemPlayer = BriefingItemPlayer { _, c -> log += "play:$c" },
-            intros = BriefingIntros { i, idx, total -> log += "intro:${i.chapterId}@$idx/$total" },
-        )
+        val controller = RecordingController(onPause = { log += "pause" })
+        val queue = introQueue(backgroundScope, log, controller = controller)
         queue.start(BriefingConfig(emptyList()))
         runCurrent()
         controller.emittableEvents.emit(PlaybackUiEvent.ChapterDone("c1"))
         runCurrent()
-        assertEquals(listOf("intro:c1@0/3", "play:c1", "intro:c2@1/3", "play:c2"), log)
+        assertEquals(
+            listOf("pause", "intro:c1@0/3", "play:c1", "pause", "intro:c2@1/3", "play:c2"),
+            log,
+        )
+    }
+
+    @Test fun `the engine's own advance during an intro neither plays nor skips an item`() = runTest {
+        val log = mutableListOf<String>()
+        val gate = CompletableDeferred<Unit>()
+        val controller = RecordingController(onPause = { log += "pause" })
+        val queue = introQueue(backgroundScope, log, controller = controller) { i, idx, _ ->
+            log += "intro:${i.chapterId}"
+            if (idx == 1) gate.await()
+        }
+        queue.start(BriefingConfig(emptyList()))
+        runCurrent()
+        controller.emittableEvents.emit(PlaybackUiEvent.ChapterDone("c1"))
+        runCurrent()
+        controller.emittableEvents.emit(PlaybackUiEvent.ChapterChanged("engine-next"))
+        runCurrent()
+        assertEquals(listOf("pause", "intro:c1", "play:c1", "pause", "intro:c2"), log)
+        assertEquals(1, queue.session.value?.index)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("pause", "intro:c1", "play:c1", "pause", "intro:c2", "play:c2"), log)
     }
 
     @Test fun `an intro that throws is reported and the item still plays`() = runTest {
@@ -272,7 +300,18 @@ class BriefingQueueControllerTest {
         val queue = introQueue(backgroundScope, log, problems) { _, _, _ -> throw IllegalStateException("engine gone") }
         queue.start(BriefingConfig(emptyList()))
         runCurrent()
-        assertEquals(listOf("play:c1"), log)
+        assertEquals(listOf("pause", "play:c1"), log)
+        assertEquals(1, problems.size)
+    }
+
+    @Test fun `a cancel of the intro alone is no intro, and the item still plays`() = runTest {
+        val log = mutableListOf<String>()
+        val problems = mutableListOf<String>()
+        val queue = introQueue(backgroundScope, log, problems) { _, _, _ -> throw CancellationException("speech cancelled") }
+        val started = launch { queue.start(BriefingConfig(emptyList())) }
+        runCurrent()
+        started.join()
+        assertEquals(listOf("pause", "play:c1"), log)
         assertEquals(1, problems.size)
     }
 
@@ -282,25 +321,48 @@ class BriefingQueueControllerTest {
         val queue = introQueue(backgroundScope, log, problems) { _, _, _ -> awaitCancellation() }
         val started = launch { queue.start(BriefingConfig(emptyList())) }
         runCurrent()
-        assertEquals(emptyList<String>(), log)
-        advanceTimeBy(BriefingQueueController.INTRO_TIMEOUT_MS + 1)
+        advanceTimeBy(BriefingQueueController.INTRO_TIMEOUT_MS - 1)
+        runCurrent()
+        assertEquals(listOf("pause"), log)
+        advanceTimeBy(2)
         runCurrent()
         started.join()
-        assertEquals(listOf("play:c1"), log)
+        assertEquals(listOf("pause", "play:c1"), log)
         assertEquals(1, problems.size)
     }
 
-    @Test fun `stopping the briefing while an intro is speaking plays no item`() = runTest {
+    @Test fun `stopping the briefing while an intro is speaking plays no item and stops the speech`() = runTest {
         val log = mutableListOf<String>()
+        val cancels = mutableListOf<String>()
         val gate = CompletableDeferred<Unit>()
-        val queue = introQueue(backgroundScope, log) { _, _, _ -> gate.await() }
+        val queue = introQueue(backgroundScope, log, cancels = cancels) { _, _, _ -> gate.await() }
         val started = launch { queue.start(BriefingConfig(emptyList())) }
         runCurrent()
         queue.stop()
         gate.complete(Unit)
         runCurrent()
         started.join()
-        assertEquals(emptyList<String>(), log)
+        assertEquals(listOf("pause"), log)
+        assertEquals(listOf("cancel"), cancels)
+    }
+
+    @Test fun `stopping with no intro in flight leaves speech alone`() = runTest {
+        val log = mutableListOf<String>()
+        val cancels = mutableListOf<String>()
+        val queue = introQueue(backgroundScope, log, cancels = cancels)
+        queue.start(BriefingConfig(emptyList()))
+        runCurrent()
+        queue.stop()
+        assertEquals(emptyList<String>(), cancels)
+    }
+
+    @Test fun `the chapter download is queued while the intro speaks`() = runTest {
+        val log = mutableListOf<String>()
+        val prefetches = mutableListOf<String>()
+        val queue = introQueue(backgroundScope, log, prefetches = prefetches)
+        queue.start(BriefingConfig(emptyList()))
+        runCurrent()
+        assertEquals(listOf("c1"), prefetches)
     }
 
     // ─── test doubles ─────────────────────────────────────────────────────────
@@ -316,7 +378,7 @@ class BriefingQueueControllerTest {
     }
 
     /** Minimal PlaybackController that records play() calls and lets the test drive events. */
-    private class RecordingController : PlaybackController {
+    private class RecordingController(private val onPause: () -> Unit = {}) : PlaybackController {
         val plays = mutableListOf<Pair<String, String>>()
         val emittableEvents = MutableSharedFlow<PlaybackUiEvent>(extraBufferCapacity = 8)
 
@@ -333,7 +395,7 @@ class BriefingQueueControllerTest {
             MutableStateFlow(RecapPlaybackState.Idle).asStateFlow()
         override val waitReason: StateFlow<WaitReason?> = MutableStateFlow<WaitReason?>(null).asStateFlow()
 
-        override fun pause() = Unit
+        override fun pause() = onPause()
         override fun resume() = Unit
         override fun togglePlayPause() = Unit
         override fun seekTo(charOffset: Int) = Unit

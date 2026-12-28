@@ -17,6 +17,9 @@ import kotlinx.coroutines.withContext
  */
 fun interface BriefingItemPlayer {
     suspend fun playItem(fictionId: String, chapterId: String)
+
+    /** #1847 — start getting the chapter ready while an intro is spoken (default: nothing to prepare). */
+    suspend fun prefetch(fictionId: String, chapterId: String) {}
 }
 
 /**
