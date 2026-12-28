@@ -42,7 +42,7 @@ internal class MarkdownChapterRenderer @Inject constructor() {
 
     private val parser: Parser = Parser.builder().build()
     private val htmlRenderer: HtmlRenderer = HtmlRenderer.builder()
-        .escapeHtml(true)
+        .escapeHtml(false)
         .softbreak("<br />\n")
         .build()
     private val textRenderer: TextContentRenderer = TextContentRenderer.builder().build()
