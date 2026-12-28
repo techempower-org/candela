@@ -314,7 +314,11 @@ object VoiceDialogue {
 
     /** The resume repeat-back, naming the book when its title is known so a stale record is caught before the yes. */
     fun resumeRepeatBack(title: String?): String =
-        if (title.isNullOrBlank()) repeatBack(VoiceCommand.ResumeLast) else "Continue ${title.trim()} where you left off. Say yes."
+        if (title.isNullOrBlank()) repeatBack(VoiceCommand.ResumeLast)
+        else "Continue ${title.trim().take(MAX_TITLE_CHARS).trimEnd()} where you left off. Say yes."
+
+    /** A title comes from outside sources: never speak more than this many characters of one. */
+    const val MAX_TITLE_CHARS = 80
 
     fun done(c: VoiceCommand): String = when (c) {
         VoiceCommand.Play -> "Playing."

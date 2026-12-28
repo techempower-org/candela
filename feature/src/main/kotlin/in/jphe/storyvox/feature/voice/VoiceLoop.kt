@@ -93,6 +93,7 @@ class VoiceLoop(
     } catch (ce: CancellationException) {
         throw ce
     } catch (e: Exception) {
+        onActError(e)
         null
     }
 
