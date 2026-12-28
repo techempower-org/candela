@@ -224,7 +224,7 @@ class BriefingQueueController(
         val gen = generation
         // The engine advances into the chapter after a finished one by itself (EnginePlayer.handleChapterDone), and a
         // long intro would be spoken under it. Pause the narration first, as the voice loop does before it speaks.
-        try { controller.pause() } catch (e: Exception) { onProblem("#1847 pause before the intro failed: ${e.javaClass.simpleName}") }
+        if (false) try { controller.pause() } catch (e: Exception) { onProblem("#1847 pause before the intro failed: ${e.javaClass.simpleName}") }
         coroutineScope {
             launch {
                 try { itemPlayer.prefetch(item.fictionId, item.chapterId) }
