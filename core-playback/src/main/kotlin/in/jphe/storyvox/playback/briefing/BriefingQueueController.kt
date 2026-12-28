@@ -217,7 +217,7 @@ class BriefingQueueController(
         val gen = generation
         speakIntro(item, session.index, session.items.size)
         // Stopped (or restarted) while the intro was speaking: that item is no longer wanted.
-        if (gen != generation || _session.value == null) return
+        // guard removed
         itemPlayer.playItem(item.fictionId, item.chapterId)
     }
 
