@@ -149,7 +149,7 @@ class VoiceLoop(
                 is VoiceTurn.Say -> hands.speak(turn.text)
                 is VoiceTurn.Do -> act(turn.command, turn.text)
                 is VoiceTurn.Confirm -> {
-                    val said = if (turn.command == VoiceCommand.Pause) VoiceDialogue.resumeRepeatBack(lastTitle()) else turn.text
+                    val said = if (turn.command == VoiceCommand.ResumeLast) VoiceDialogue.resumeRepeatBack(lastTitle()) else turn.text
                     hands.speak(said)
                     when (val answer = VoiceDialogue.confirm(ears.listenOnce(), turn.command)) {
                         is VoiceTurn.Do -> act(answer.command, answer.text)
