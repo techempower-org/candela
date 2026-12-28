@@ -866,8 +866,9 @@ internal fun showRoyalRoadSignInCta(
  */
 internal fun royalRoadSignInRefreshes(signedIn: Flow<Boolean>, sourceId: () -> String): Flow<Unit> = flow {
     var was: Boolean? = null
+    val shown = sourceId()
     signedIn.distinctUntilChanged().collect { now ->
-        if (shouldRefreshAfterRoyalRoadSignIn(was, now, sourceId())) emit(Unit)
+        if (shouldRefreshAfterRoyalRoadSignIn(was, now, shown)) emit(Unit)
         was = now
     }
 }
