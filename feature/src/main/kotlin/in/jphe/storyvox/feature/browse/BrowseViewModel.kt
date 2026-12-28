@@ -874,7 +874,7 @@ internal fun royalRoadSignInRefreshes(signedIn: Flow<Boolean>, sourceId: () -> S
     var was: Boolean? = null
     signedIn.distinctUntilChanged().collect { now ->
         if (shouldRefreshAfterRoyalRoadSignIn(was, now, sourceId())) emit(Unit)
-        was = now
+        // was = now
     }
 }
 
