@@ -8,6 +8,7 @@ import `in`.jphe.storyvox.data.source.plugin.SourceCategory
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginDescriptor
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
 import `in`.jphe.storyvox.feature.api.SettingsRepositoryUi
+import `in`.jphe.storyvox.feature.sources.SearchableSources
 import `in`.jphe.storyvox.playback.voice.EngineType
 import `in`.jphe.storyvox.playback.voice.VoiceCatalog
 import `in`.jphe.storyvox.playback.voice.VoiceFamilyDescriptor
@@ -48,6 +49,14 @@ data class PluginManagerRow(
     val descriptor: SourcePluginDescriptor,
     val enabled: Boolean,
 )
+
+/** One row per registered source, in registry order, with whether the user has it switched on (#1946). */
+internal fun pluginRows(
+    descriptors: List<SourcePluginDescriptor>,
+    enabled: Map<String, Boolean>,
+): List<PluginManagerRow> = descriptors.map { descriptor ->
+    PluginManagerRow(descriptor = descriptor, enabled = SearchableSources.isEnabled(descriptor.id, descriptor.defaultEnabled, enabled))
+}
 
 /**
  * Plugin manager (#501) — UI row for a single voice family card.
@@ -125,11 +134,7 @@ class PluginManagerViewModel @Inject constructor(
 
     private val pluginsFlow: kotlinx.coroutines.flow.Flow<List<PluginManagerRow>> =
         settings.settings.map { s ->
-            registry.descriptors.map { descriptor ->
-                val explicit = s.sourcePluginsEnabled[descriptor.id]
-                val effective = explicit ?: descriptor.defaultEnabled
-                PluginManagerRow(descriptor = descriptor, enabled = effective)
-            }
+            pluginRows(registry.descriptors, s.sourcePluginsEnabled)
         }
 
     private val voiceFamiliesFlow: kotlinx.coroutines.flow.Flow<List<VoiceFamilyRow>> =

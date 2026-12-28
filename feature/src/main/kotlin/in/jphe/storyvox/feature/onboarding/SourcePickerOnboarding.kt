@@ -44,9 +44,11 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import `in`.jphe.storyvox.data.source.SourceIds
 import `in`.jphe.storyvox.data.source.plugin.SourceCategory
+import `in`.jphe.storyvox.data.source.plugin.SourcePluginDescriptor
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
 import `in`.jphe.storyvox.feature.R
 import `in`.jphe.storyvox.feature.api.SettingsRepositoryUi
+import `in`.jphe.storyvox.feature.sources.SearchableSources
 import `in`.jphe.storyvox.feature.browse.glyphByName
 import `in`.jphe.storyvox.feature.browse.sourceGlyph
 import `in`.jphe.storyvox.ui.component.BrassButton
@@ -370,6 +372,21 @@ internal fun groupSourcesForOnboarding(
     }
 }
 
+/** One row per registered source, in registry order, with whether the user has it switched on (#1946). */
+internal fun sourcePickRows(
+    descriptors: List<SourcePluginDescriptor>,
+    enabled: Map<String, Boolean>,
+): List<SourcePickRow> = descriptors.map { descriptor ->
+    SourcePickRow(
+        id = descriptor.id,
+        displayName = descriptor.displayName,
+        description = descriptor.description,
+        category = descriptor.category,
+        enabled = SearchableSources.isEnabled(descriptor.id, descriptor.defaultEnabled, enabled),
+        iconName = descriptor.iconName,
+    )
+}
+
 /**
  * Issue #1370 — drives [SourcePickerOnboarding]. Joins the live
  * [SourcePluginRegistry] roster with the user's per-plugin enabled map
@@ -386,17 +403,7 @@ class SourcePickerOnboardingViewModel @Inject constructor(
 
     val sections: StateFlow<List<OnboardingSourceSection>> = settings.settings
         .map { s ->
-            val rows = registry.descriptors.map { descriptor ->
-                SourcePickRow(
-                    id = descriptor.id,
-                    displayName = descriptor.displayName,
-                    description = descriptor.description,
-                    category = descriptor.category,
-                    enabled = s.sourcePluginsEnabled[descriptor.id] ?: descriptor.defaultEnabled,
-                    iconName = descriptor.iconName,
-                )
-            }
-            groupSourcesForOnboarding(rows)
+            groupSourcesForOnboarding(sourcePickRows(registry.descriptors, s.sourcePluginsEnabled))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
