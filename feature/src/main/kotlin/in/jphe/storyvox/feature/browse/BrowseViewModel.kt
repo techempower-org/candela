@@ -838,14 +838,18 @@ internal fun notionPaginatorRefreshKey(sourceId: String, notionConfigKey: String
 
 /**
  * Issue #1871 — whether Browse shows the Royal Road sign-in prompt in place
- * of the listing. Today: only while signed out.
+ * of the listing: while signed out, and also whenever the source itself
+ * answered AuthRequired with nothing on screen. The legacy `pref_signed_in`
+ * flag can claim "signed in" while the source's auth row is missing, which
+ * used to land on a generic error whose Retry could never succeed.
  */
 internal fun showRoyalRoadSignInCta(
     sourceId: String,
     royalRoadSignedIn: Boolean,
     authRequired: Boolean,
     hasItems: Boolean,
-): Boolean = sourceId == SourceIds.ROYAL_ROAD && !royalRoadSignedIn
+): Boolean = sourceId == SourceIds.ROYAL_ROAD &&
+    (!royalRoadSignedIn || (authRequired && !hasItems))
 
 /** #1534 — Browse-side snapshot for the "Connect Google Drive" empty state. */
 data class GoogleDriveConnectionUi(
