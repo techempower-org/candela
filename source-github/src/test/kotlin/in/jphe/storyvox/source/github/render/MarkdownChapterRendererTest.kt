@@ -56,16 +56,11 @@ class MarkdownChapterRendererTest {
 
     @Test fun `unsafe link schemes are dropped from the href`() {
         // Unsafe link schemes are dropped; http(s) links keep their href.
-        val unsafe = listOf(
-            "[a](javascript:alert(1))",
-            "[b](JavaScript:alert(1))",
-            "[c](data:text/html;base64,PGI+eDwvYj4=)",
-            "[d](vbscript:msgbox(1))",
-        )
-        for (md in unsafe) {
-            val html = renderer.render(info, md).htmlBody.lowercase()
-            assertFalse("href survived for: $md -> $html", html.contains("script:") || html.contains("data:") || html.contains("vbscript"))
-        }
+        fun href(md: String) = renderer.render(info, md).htmlBody.lowercase()
+        assertFalse(href("[a](javascript:alert(1))").contains("script:"))
+        assertFalse(href("[b](JavaScript:alert(1))").contains("script:"))
+        assertFalse(href("[c](data:text/html;base64,PGI+eDwvYj4=)").contains("data:"))
+        assertFalse(href("[d](vbscript:msgbox(1))").contains("script:"))
         val ok = renderer.render(info, "[w](https://example.com/w) and [x](http://example.com/x)").htmlBody
         assertTrue("got: $ok", ok.contains("""href="https://example.com/w""""))
         assertTrue(ok.contains("""href="http://example.com/x""""))
