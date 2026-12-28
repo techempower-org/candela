@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# The public repo's push path: every push from a clone that opted in (git config core.hooksPath .githooks) runs the
+# personal-data shape pass (pd-prepush, from the owner's config tree) over what is being pushed: added lines, commit
+# names, addresses and messages. A hit refuses the push. So does a scanner that is not installed on this host, or one
+# that cannot read its inputs.
+# This guards against ACCIDENTS, not against the person pushing: PD_PREPUSH=/bin/true or `git push --no-verify` goes
+# round it (the override stays because the tests need it). "No pass, no push" holds only while the override is unset.
+# Two more ways round it: a clone that never opted in (core.hooksPath unset), and a push that does not go through git hooks.
+set -u
+[ -n "${HOME:-}" ] || { echo "pre-push: HOME is not set or empty; refusing the push" >&2; exit 1; }
+if [ "${PD_PREPUSH+set}" = set ] && [ -z "$PD_PREPUSH" ]; then
+  echo "pre-push: PD_PREPUSH is set but empty; refusing the push (unset it to use the installed pass)" >&2
+  exit 1
+fi
+P=${PD_PREPUSH:-$HOME/.claude/scripts/pd-prepush}
+if [ ! -x "$P" ]; then
+  echo "pre-push: the personal-data pass ($P) is not installed on this host; refusing the push" >&2
+  exit 1
+fi
+exec "$P" "$@"
