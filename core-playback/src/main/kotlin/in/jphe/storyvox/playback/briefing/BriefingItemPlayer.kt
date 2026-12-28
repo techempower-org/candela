@@ -49,6 +49,10 @@ class PreparingBriefingItemPlayer(
      */
     private val playContext: CoroutineContext = EmptyCoroutineContext,
 ) : BriefingItemPlayer {
+    override suspend fun prefetch(fictionId: String, chapterId: String) {
+        queueDownload(fictionId, chapterId)
+    }
+
     override suspend fun playItem(fictionId: String, chapterId: String) {
         if (PendingUtteranceGate.needsServiceStart(isEngineBound())) {
             runCatching { startService() }

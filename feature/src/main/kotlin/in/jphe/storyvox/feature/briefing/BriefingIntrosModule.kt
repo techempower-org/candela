@@ -51,5 +51,6 @@ object BriefingIntrosModule {
                 ui.speakTextForOutcome(text) == UiSpeakOutcome.Started
             }
         },
+        stopSpeaking = { playback.get().stopSpeaking() },
     )
 }

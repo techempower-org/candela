@@ -9,6 +9,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -90,6 +93,9 @@ class BriefingQueueController(
 
     /** Bumped by [stop]: an intro that finishes after a stop belongs to a briefing that is gone. */
     private var generation: Int = 0
+
+    /** True while an intro is being spoken, so [stop] only silences speech this controller started. */
+    @Volatile private var introInFlight: Boolean = false
 
     /** Serializes store writes; each write saves the state current when it runs. */
     private val persistLock = Mutex()
@@ -190,6 +196,7 @@ class BriefingQueueController(
     /** Stop the briefing and detach the advance listener. Does not stop the player. */
     fun stop() {
         generation++
+        if (introInFlight) runCatching { intros.cancelSpeech() }
         listenerJob?.cancel()
         listenerJob = null
         _session.value = null
@@ -215,7 +222,17 @@ class BriefingQueueController(
         val session = _session.value ?: return
         val item = session.current ?: return
         val gen = generation
-        speakIntro(item, session.index, session.items.size)
+        // The engine advances into the chapter after a finished one by itself (EnginePlayer.handleChapterDone), and a
+        // long intro would be spoken under it. Pause the narration first, as the voice loop does before it speaks.
+        try { controller.pause() } catch (e: Exception) { onProblem("#1847 pause before the intro failed: ${e.javaClass.simpleName}") }
+        coroutineScope {
+            launch {
+                try { itemPlayer.prefetch(item.fictionId, item.chapterId) }
+                catch (ce: CancellationException) { throw ce }
+                catch (e: Exception) { onProblem("#1847 prefetch of ${item.chapterId} failed: ${e.javaClass.simpleName}") }
+            }
+            speakIntro(item, session.index, session.items.size)
+        }
         // Stopped (or restarted) while the intro was speaking: that item is no longer wanted.
         if (gen != generation || _session.value == null) return
         itemPlayer.playItem(item.fictionId, item.chapterId)
@@ -223,13 +240,18 @@ class BriefingQueueController(
 
     /** #1847: the intro before [item]; a failure, an overrun or a skip never holds the item back (#1810). */
     private suspend fun speakIntro(item: BriefingItem, index: Int, total: Int) {
+        introInFlight = true
         try {
             val done = withTimeoutOrNull(INTRO_TIMEOUT_MS) { intros.speakBefore(item, index, total) }
             if (done == null) onProblem("#1847 intro before ${item.chapterId} timed out; playing without it")
         } catch (ce: CancellationException) {
-            throw ce
+            // Our own caller cancelled: stop. Only the intro's cancel: it is no intro.
+            currentCoroutineContext().ensureActive()
+            onProblem("#1847 intro before ${item.chapterId} was cancelled; playing without it")
         } catch (e: Exception) {
             onProblem("#1847 intro before ${item.chapterId} failed: ${e.javaClass.simpleName}")
+        } finally {
+            introInFlight = false
         }
     }
 

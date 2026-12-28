@@ -6,8 +6,9 @@ import `in`.jphe.storyvox.data.briefing.briefingIntroFor
 
 /**
  * #1847 — what [BriefingQueueController] runs before it starts each item: say the short intro ("Next, from Hacker
- * News: …") and return once it has been said. The controller treats a throw, a cancel of the intro alone or a
- * [BriefingQueueController.INTRO_TIMEOUT_MS] overrun as "no intro": the item always plays.
+ * News: …") and return once it has been said. The controller treats a throw, a cancel that did not come from its own
+ * caller (the caller's cancel still propagates) or a [BriefingQueueController.INTRO_TIMEOUT_MS] overrun as "no intro":
+ * the item always plays.
  */
 fun interface BriefingIntros {
     suspend fun speakBefore(item: BriefingItem, index: Int, total: Int)
@@ -34,9 +35,7 @@ class SpokenBriefingIntros(
     private val speak: suspend (String) -> Unit,
     private val stopSpeaking: () -> Unit = {},
 ) : BriefingIntros {
-    override fun cancelSpeech() {
-        // red-first stub: stops nothing yet
-    }
+    override fun cancelSpeech() = stopSpeaking()
 
     override suspend fun speakBefore(item: BriefingItem, index: Int, total: Int) {
         if (!enabled()) return

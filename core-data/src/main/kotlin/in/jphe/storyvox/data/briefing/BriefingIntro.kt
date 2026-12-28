@@ -22,6 +22,9 @@ data class BriefingIntroTemplates(
  * registry, as FeedLogic's `labelOf`); a missing or blank label falls back to
  * the id. Pure, so it is unit-tested apart from the player that speaks it.
  */
+/** A title comes from outside sources: never speak more than this many characters of one (as the resume repeat-back). */
+const val MAX_INTRO_TITLE_CHARS = 80
+
 fun briefingIntroFor(
     item: BriefingItem,
     index: Int,
@@ -36,5 +39,5 @@ fun briefingIntroFor(
         index == total - 1 -> templates.last
         else -> templates.next
     }
-    return template.format(label, item.title.trim())
+    return template.format(label, item.title.trim().take(MAX_INTRO_TITLE_CHARS).trimEnd())
 }
