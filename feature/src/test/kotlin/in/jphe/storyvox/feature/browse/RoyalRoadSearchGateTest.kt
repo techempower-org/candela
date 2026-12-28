@@ -74,6 +74,28 @@ class RoyalRoadSearchGateTest {
         assertFalse(showRoyalRoadSignInCta(SourceIds.AO3, royalRoadSignedIn = false, authRequired = true, hasItems = false))
     }
 
+    @Test fun `a sign-in on Royal Road refreshes the listing`() {
+        assertTrue(shouldRefreshAfterRoyalRoadSignIn(wasSignedIn = false, signedInNow = true, sourceId = SourceIds.ROYAL_ROAD))
+    }
+
+    @Test fun `the first value seen is not a sign-in`() {
+        assertFalse(shouldRefreshAfterRoyalRoadSignIn(wasSignedIn = null, signedInNow = true, sourceId = SourceIds.ROYAL_ROAD))
+    }
+
+    @Test fun `staying signed in, or signing out, does not refresh`() {
+        assertFalse(shouldRefreshAfterRoyalRoadSignIn(wasSignedIn = true, signedInNow = true, sourceId = SourceIds.ROYAL_ROAD))
+        assertFalse(shouldRefreshAfterRoyalRoadSignIn(wasSignedIn = true, signedInNow = false, sourceId = SourceIds.ROYAL_ROAD))
+    }
+
+    @Test fun `a Royal Road sign-in does not refresh another source's listing`() {
+        assertFalse(shouldRefreshAfterRoyalRoadSignIn(wasSignedIn = false, signedInNow = true, sourceId = SourceIds.AO3))
+    }
+
+    @Test fun `the prompt goes once the source stops answering auth required`() {
+        assertTrue(showRoyalRoadSignInCta(SourceIds.ROYAL_ROAD, royalRoadSignedIn = true, authRequired = true, hasItems = false))
+        assertFalse(showRoyalRoadSignInCta(SourceIds.ROYAL_ROAD, royalRoadSignedIn = true, authRequired = false, hasItems = false))
+    }
+
     // The sign-in branch has to sit ahead of the skeleton branch in BrowseScreen's
     // content `when`, or a source-side AuthRequired shows a shimmer first.
     @Test fun `the cta branch comes before the skeleton branch`() {

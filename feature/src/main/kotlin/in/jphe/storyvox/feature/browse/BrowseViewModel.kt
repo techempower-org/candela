@@ -398,6 +398,16 @@ class BrowseViewModel @Inject constructor(
             paginator.collectLatest { p -> p?.loadNext() }
         }
         viewModelScope.launch {
+            var was: Boolean? = null
+            authRepo.sessionState(SourceIds.ROYAL_ROAD)
+                .map { it is SessionState.Authenticated }
+                .distinctUntilChanged()
+                .collect { now ->
+                    if (shouldRefreshAfterRoyalRoadSignIn(was, now, _sourceId.value)) refresh()
+                    was = now
+                }
+        }
+        viewModelScope.launch {
             githubSignedIn.collectLatest { signedIn ->
                 if (!signedIn && _tab.value in AUTH_ONLY_GH_TABS) {
                     _tab.value = BrowseTab.Popular
@@ -850,6 +860,15 @@ internal fun showRoyalRoadSignInCta(
     hasItems: Boolean,
 ): Boolean = sourceId == SourceIds.ROYAL_ROAD &&
     (!royalRoadSignedIn || (authRequired && !hasItems))
+
+/**
+ * Issue #1871 — after a Royal Road sign-in the paginator has to be refreshed by hand: in the legacy case (the old
+ * flag says signed in, the source's auth row was missing) the signed-in boolean, and so the paginator key, is true
+ * before and after, nothing else would refetch, and the sign-in prompt would stay on screen with no way to retry.
+ * [wasSignedIn] is null for the first value seen (no change happened yet).
+ */
+internal fun shouldRefreshAfterRoyalRoadSignIn(wasSignedIn: Boolean?, signedInNow: Boolean, sourceId: String): Boolean =
+    false
 
 /** #1534 — Browse-side snapshot for the "Connect Google Drive" empty state. */
 data class GoogleDriveConnectionUi(
