@@ -868,7 +868,7 @@ internal fun showRoyalRoadSignInCta(
  * [wasSignedIn] is null for the first value seen (no change happened yet).
  */
 internal fun shouldRefreshAfterRoyalRoadSignIn(wasSignedIn: Boolean?, signedInNow: Boolean, sourceId: String): Boolean =
-    sourceId == SourceIds.ROYAL_ROAD && wasSignedIn == false && signedInNow
+    sourceId == SourceIds.ROYAL_ROAD && signedInNow
 
 /** #1534 — Browse-side snapshot for the "Connect Google Drive" empty state. */
 data class GoogleDriveConnectionUi(
