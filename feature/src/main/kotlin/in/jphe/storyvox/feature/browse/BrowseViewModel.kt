@@ -32,7 +32,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -871,7 +870,13 @@ internal fun showRoyalRoadSignInCta(
  * first value is only the starting state. When the legacy flag was false, the same sign-in also rebuilds the paginator,
  * so at most one extra fetch follows; that is accepted, a refresh is cheap and a missed one leaves the prompt stuck.
  */
-internal fun royalRoadSignInRefreshes(signedIn: Flow<Boolean>, sourceId: () -> String): Flow<Unit> = emptyFlow()
+internal fun royalRoadSignInRefreshes(signedIn: Flow<Boolean>, sourceId: () -> String): Flow<Unit> = flow {
+    var was: Boolean? = null
+    signedIn.distinctUntilChanged().collect { now ->
+        if (shouldRefreshAfterRoyalRoadSignIn(was, now, sourceId())) emit(Unit)
+        was = now
+    }
+}
 
 internal fun shouldRefreshAfterRoyalRoadSignIn(wasSignedIn: Boolean?, signedInNow: Boolean, sourceId: String): Boolean =
     sourceId == SourceIds.ROYAL_ROAD && wasSignedIn == false && signedInNow
