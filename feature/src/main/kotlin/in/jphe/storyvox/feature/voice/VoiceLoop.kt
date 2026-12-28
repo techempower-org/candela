@@ -56,6 +56,8 @@ class VoiceLoop(
     private val hands: VoiceHands,
     /** Told of anything a search source throws that is not an Exception (an Error): it never reaches the pass itself. */
     private val onSourceError: (Throwable) -> Unit = {},
+    /** Told of every Exception a command's [VoiceHands.perform] threw (the pass then says the command failed); never a cancel. */
+    private val onActError: (Throwable) -> Unit = {},
 ) {
     /** A preparation that throws is a failed one, said as such; a cancel stays a cancel. */
     private suspend fun quietly(step: suspend () -> Boolean): Boolean = try {

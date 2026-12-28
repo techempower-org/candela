@@ -104,6 +104,24 @@ class VoiceResumeLastTest {
         assertEquals("resumeNarr", h.log.last())
     }
 
+    @Test fun `a throw from perform reaches onActError once, and the pass still says it failed`() = runTest {
+        val seen = mutableListOf<Throwable>()
+        val h = Hands(nothingLoaded, playing = true, throwOnPerform = true)
+        VoiceLoop(Ears("continue where I left off", "yes"), h, onActError = { seen += it }).runOnce()
+        assertEquals(1, seen.size)
+        assertEquals("the last-played lookup failed", seen[0].message)
+        assertEquals("say:I could not find anything to continue.", h.log[h.log.size - 2])
+        assertEquals("resumeNarr", h.log.last())
+    }
+
+    @Test fun `a command that fails without throwing is not reported to onActError`() = runTest {
+        val seen = mutableListOf<Throwable>()
+        val h = Hands(nothingLoaded, playing = true, performOk = false)
+        VoiceLoop(Ears("continue where I left off", "yes"), h, onActError = { seen += it }).runOnce()
+        assertEquals(emptyList<Throwable>(), seen)
+        assertEquals("say:I could not find anything to continue.", h.log[h.log.size - 2])
+    }
+
     @Test fun `start, go and keep going with nothing loaded mean the last book too`() {
         for (w in listOf("start", "go", "keep going")) {
             assertEquals(w, VoiceTurn.Confirm("Continue where you left off. Say yes.", VoiceCommand.ResumeLast), VoiceDialogue.hear(w, nothingLoaded))
