@@ -116,6 +116,12 @@ class RoyalRoadSearchGateTest {
         assertEquals(0, refreshes(false, true, source = SourceIds.AO3))
     }
 
+    @Test fun `the source is read again for each value, not once at the start`() = runTest {
+        val sources = ArrayDeque(listOf(SourceIds.AO3, SourceIds.ROYAL_ROAD))
+        val n = royalRoadSignInRefreshes(flowOf(false, true), { sources.removeFirst() }).toList().size
+        assertEquals(1, n)
+    }
+
     // The sign-in branch has to sit ahead of the skeleton branch in BrowseScreen's
     // content `when`, or a source-side AuthRequired shows a shimmer first.
     @Test fun `the cta branch comes before the skeleton branch`() {

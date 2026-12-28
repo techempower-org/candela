@@ -860,12 +860,6 @@ internal fun showRoyalRoadSignInCta(
     (!royalRoadSignedIn || (authRequired && !hasItems))
 
 /**
- * Issue #1871 — after a Royal Road sign-in the paginator has to be refreshed by hand: in the legacy case (the old
- * flag says signed in, the source's auth row was missing) the signed-in boolean, and so the paginator key, is true
- * before and after, nothing else would refetch, and the sign-in prompt would stay on screen with no way to retry.
- * [wasSignedIn] is null for the first value seen (no change happened yet).
- */
-/**
  * One [Unit] each time the Royal Road session turns signed in while Browse is on the Royal Road source (#1871). The
  * first value is only the starting state. When the legacy flag was false, the same sign-in also rebuilds the paginator,
  * so at most one extra fetch follows; that is accepted, a refresh is cheap and a missed one leaves the prompt stuck.
@@ -878,6 +872,12 @@ internal fun royalRoadSignInRefreshes(signedIn: Flow<Boolean>, sourceId: () -> S
     }
 }
 
+/**
+ * Issue #1871 — after a Royal Road sign-in the paginator has to be refreshed by hand: in the legacy case (the old
+ * flag says signed in, the source's auth row was missing) the signed-in boolean, and so the paginator key, is true
+ * before and after, nothing else would refetch, and the sign-in prompt would stay on screen with no way to retry.
+ * [wasSignedIn] is null for the first value seen (no change happened yet).
+ */
 internal fun shouldRefreshAfterRoyalRoadSignIn(wasSignedIn: Boolean?, signedInNow: Boolean, sourceId: String): Boolean =
     sourceId == SourceIds.ROYAL_ROAD && wasSignedIn == false && signedInNow
 
