@@ -46,10 +46,10 @@ class VoiceResumeLastTest {
         assertEquals("I could not find anything to continue.", VoiceDialogue.failed(VoiceCommand.ResumeLast))
     }
 
-    private class Hands(val f: VoicePlayerFacts, val playing: Boolean = false, val performOk: Boolean = true, val throwOnPerform: Boolean = false) : VoiceHands {
+    private class Hands(val f: VoicePlayerFacts, val playing: Boolean = false, val performOk: Boolean = true, val throwOnPerform: Boolean = false, val cancelOnPerform: Boolean = false) : VoiceHands {
         val log = mutableListOf<String>()
         override suspend fun facts() = f
-        override suspend fun perform(command: VoiceCommand): Boolean { log += "do:$command"; if (throwOnPerform) throw IllegalStateException("the last-played lookup failed"); return performOk }
+        override suspend fun perform(command: VoiceCommand): Boolean { log += "do:$command"; if (throwOnPerform) throw IllegalStateException("the last-played lookup failed"); if (cancelOnPerform) throw kotlinx.coroutines.CancellationException("the pass was cancelled"); return performOk }
         override suspend fun pauseNarration(): Boolean { log += "pauseNarr"; return playing }
         override suspend fun resumeNarration() { log += "resumeNarr" }
         override suspend fun speak(text: String) { log += "say:$text" }
@@ -120,6 +120,20 @@ class VoiceResumeLastTest {
         VoiceLoop(Ears("continue where I left off", "yes"), h, onActError = { seen += it }).runOnce()
         assertEquals(emptyList<Throwable>(), seen)
         assertEquals("say:I could not find anything to continue.", h.log[h.log.size - 2])
+    }
+
+    @Test fun `a cancel thrown by perform is not reported, the pass is cancelled and the narration comes back`() = runTest {
+        val seen = mutableListOf<Throwable>()
+        val h = Hands(nothingLoaded, playing = true, cancelOnPerform = true)
+        var cancelled = false
+        try {
+            VoiceLoop(Ears("continue where I left off", "yes"), h, onActError = { seen += it }).runOnce()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            cancelled = true
+        }
+        assertTrue("the cancel must reach the caller", cancelled)
+        assertEquals(emptyList<Throwable>(), seen)
+        assertEquals("resumeNarr", h.log.last())
     }
 
     @Test fun `start, go and keep going with nothing loaded mean the last book too`() {
