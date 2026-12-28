@@ -2,7 +2,7 @@
 # Build tools
 agp = "9.5.3"
 kotlin = "2.4.21"
-ksp = "2.3.12"
+ksp = "2.3.16"
 # Triple-T gradle-play-publisher — `./gradlew publishReleaseBundle` uploads
 # the signed AAB to Play Console without the browser. Requires a Google
 # Cloud service-account JSON with Play Console "Release manager"
@@ -45,7 +45,7 @@ media3 = "1.11.1"
 # Networking + parsing
 okhttp = "4.12.1"
 jsoup = "1.24.1"
-commonmark = "0.32.0"
+commonmark = "0.33.0"
 # Readability4J — Mozilla Readability port (#472 :source-readability).
 # Catch-all article extractor for the magic-link paste flow. ~50 KB,
 # pure JVM, JSoup-backed.
@@ -62,7 +62,7 @@ androidx-browser = "1.10.0"
 coroutines = "1.11.0"
 
 # Serialization
-kotlinx-serialization = "1.11.0"
+kotlinx-serialization = "1.13.0"
 
 # Image loading
 coil = "3.6.3"
