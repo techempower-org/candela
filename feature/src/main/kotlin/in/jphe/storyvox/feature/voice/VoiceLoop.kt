@@ -40,6 +40,8 @@ interface VoiceHands {
     suspend fun findBooks(query: String): List<VoiceBook> = emptyList()
     /** Results for a title that is not in the library, from the sources the user has switched on; none by default. */
     suspend fun searchTitle(query: String): List<VoiceResult> = emptyList()
+    /** The title of the last-played book, or null when it is not known; asked only for the resume repeat-back (#1951). */
+    suspend fun lastPlayedTitle(): String? = null
     /** Pause narration so the mic does not hear the book and the reply is not talked over; true if it was playing. */
     suspend fun pauseNarration(): Boolean
     suspend fun resumeNarration()
@@ -83,6 +85,16 @@ class VoiceLoop(
         throw ce
     } catch (e: Exception) {
         emptyList()
+    }
+
+    /** The last-played title for the repeat-back; a lookup that throws is no title, a cancel stays a cancel. */
+    private suspend fun lastTitle(): String? = try {
+        hands.lastPlayedTitle()
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        onActError(e)
+        null
     }
 
     suspend fun runOnce() {
@@ -140,7 +152,8 @@ class VoiceLoop(
                 is VoiceTurn.Say -> hands.speak(turn.text)
                 is VoiceTurn.Do -> act(turn.command, turn.text)
                 is VoiceTurn.Confirm -> {
-                    hands.speak(turn.text)
+                    val said = if (turn.command == VoiceCommand.ResumeLast) VoiceDialogue.resumeRepeatBack(lastTitle()) else turn.text
+                    hands.speak(said)
                     when (val answer = VoiceDialogue.confirm(ears.listenOnce(), turn.command)) {
                         is VoiceTurn.Do -> act(answer.command, answer.text)
                         is VoiceTurn.Say -> hands.speak(answer.text)
