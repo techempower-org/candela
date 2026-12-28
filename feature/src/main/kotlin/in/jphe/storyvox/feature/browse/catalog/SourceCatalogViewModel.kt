@@ -49,14 +49,7 @@ class SourceCatalogViewModel @Inject constructor(
 
     val uiState: StateFlow<SourceCatalogUiState> =
         combine(settings.settings, _query) { s, q ->
-            val rows = registry.descriptors.map { descriptor ->
-                val explicit = s.sourcePluginsEnabled[descriptor.id]
-                SourceCatalogRow(
-                    descriptor = descriptor,
-                    enabled = explicit ?: descriptor.defaultEnabled,
-                )
-            }
-            SourceCatalogUiState(rows = rows, query = q)
+            SourceCatalogUiState(rows = catalogRows(registry.descriptors, s.sourcePluginsEnabled), query = q)
         }.stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
@@ -116,6 +109,17 @@ data class SourceCatalogRow(
     val descriptor: SourcePluginDescriptor,
     val enabled: Boolean,
 )
+
+/** One row per registered source, in registry order, with whether the user has it switched on (#1946). */
+internal fun catalogRows(
+    descriptors: List<SourcePluginDescriptor>,
+    enabled: Map<String, Boolean>,
+): List<SourceCatalogRow> = descriptors.map { descriptor ->
+    SourceCatalogRow(
+        descriptor = descriptor,
+        enabled = enabled[descriptor.id] ?: descriptor.defaultEnabled,
+    )
+}
 
 /**
  * Source Catalog (#1365) — the four shelf-style groupings the catalog

@@ -49,6 +49,14 @@ data class PluginManagerRow(
     val enabled: Boolean,
 )
 
+/** One row per registered source, in registry order, with whether the user has it switched on (#1946). */
+internal fun pluginRows(
+    descriptors: List<SourcePluginDescriptor>,
+    enabled: Map<String, Boolean>,
+): List<PluginManagerRow> = descriptors.map { descriptor ->
+    PluginManagerRow(descriptor = descriptor, enabled = enabled[descriptor.id] ?: descriptor.defaultEnabled)
+}
+
 /**
  * Plugin manager (#501) — UI row for a single voice family card.
  *
@@ -125,11 +133,7 @@ class PluginManagerViewModel @Inject constructor(
 
     private val pluginsFlow: kotlinx.coroutines.flow.Flow<List<PluginManagerRow>> =
         settings.settings.map { s ->
-            registry.descriptors.map { descriptor ->
-                val explicit = s.sourcePluginsEnabled[descriptor.id]
-                val effective = explicit ?: descriptor.defaultEnabled
-                PluginManagerRow(descriptor = descriptor, enabled = effective)
-            }
+            pluginRows(registry.descriptors, s.sourcePluginsEnabled)
         }
 
     private val voiceFamiliesFlow: kotlinx.coroutines.flow.Flow<List<VoiceFamilyRow>> =

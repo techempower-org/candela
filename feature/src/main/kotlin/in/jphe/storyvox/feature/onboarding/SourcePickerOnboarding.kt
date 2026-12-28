@@ -370,6 +370,21 @@ internal fun groupSourcesForOnboarding(
     }
 }
 
+/** One row per registered source, in registry order, with whether the user has it switched on (#1946). */
+internal fun sourcePickRows(
+    descriptors: List<SourcePluginDescriptor>,
+    enabled: Map<String, Boolean>,
+): List<SourcePickRow> = descriptors.map { descriptor ->
+    SourcePickRow(
+        id = descriptor.id,
+        displayName = descriptor.displayName,
+        description = descriptor.description,
+        category = descriptor.category,
+        enabled = enabled[descriptor.id] ?: descriptor.defaultEnabled,
+        iconName = descriptor.iconName,
+    )
+}
+
 /**
  * Issue #1370 — drives [SourcePickerOnboarding]. Joins the live
  * [SourcePluginRegistry] roster with the user's per-plugin enabled map
@@ -386,17 +401,7 @@ class SourcePickerOnboardingViewModel @Inject constructor(
 
     val sections: StateFlow<List<OnboardingSourceSection>> = settings.settings
         .map { s ->
-            val rows = registry.descriptors.map { descriptor ->
-                SourcePickRow(
-                    id = descriptor.id,
-                    displayName = descriptor.displayName,
-                    description = descriptor.description,
-                    category = descriptor.category,
-                    enabled = s.sourcePluginsEnabled[descriptor.id] ?: descriptor.defaultEnabled,
-                    iconName = descriptor.iconName,
-                )
-            }
-            groupSourcesForOnboarding(rows)
+            groupSourcesForOnboarding(sourcePickRows(registry.descriptors, s.sourcePluginsEnabled))
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
