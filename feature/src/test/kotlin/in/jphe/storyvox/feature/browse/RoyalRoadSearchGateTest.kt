@@ -5,6 +5,7 @@ import `in`.jphe.storyvox.data.source.filter.FilterState
 import `in`.jphe.storyvox.feature.api.BrowseSource
 import `in`.jphe.storyvox.feature.api.MemPalaceFilter
 import org.junit.Assert.assertEquals
+import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
@@ -106,7 +107,7 @@ class RoyalRoadSearchGateTest {
     // --- the flow that drives the refresh (#1871 r2): each row is the whole path from sessions to refreshes ---
 
     private suspend fun refreshes(vararg signedIn: String?, source: String = SourceIds.ROYAL_ROAD): Int =
-        royalRoadSignInRefreshes(flowOf(*signedIn.toTypedArray()), { source }).toList().size
+        royalRoadSignInRefreshes(signedIn.asFlow(), { source }).toList().size
 
     @Test fun `signing in on Royal Road refreshes once`() = runTest { assertEquals(1, refreshes(null, "a")) }
 
