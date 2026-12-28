@@ -513,7 +513,6 @@ fun BrowseScreen(
             // #1871 — Search is gated too (the source has required the
             // session since #1243), so the CTA shows on every tab, Search
             // included, and no longer offers an anonymous search.
-            state.isLoading && state.items.isEmpty() -> SkeletonGrid()
             showRoyalRoadSignInCta(
                 sourceId = state.sourceId,
                 royalRoadSignedIn = state.royalRoadSignedIn,
@@ -522,6 +521,7 @@ fun BrowseScreen(
             ) -> RoyalRoadSignedOutCta(
                 onOpenSignIn = onOpenRoyalRoadSignIn,
             )
+            state.isLoading && state.items.isEmpty() -> SkeletonGrid()
             state.tab == BrowseTab.Search && state.query.isBlank() && !state.filterState.isActive() ->
                 SearchHint(state.sourceId, state.visibleSources)
             // Issue #458 — RSS chip on a fresh install shows the Popular
