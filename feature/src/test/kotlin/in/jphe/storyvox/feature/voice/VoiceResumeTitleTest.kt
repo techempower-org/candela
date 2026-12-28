@@ -36,6 +36,24 @@ class VoiceResumeTitleTest {
         assertEquals("the yes still acts", "do:${VoiceCommand.ResumeLast}", h.log.first { it.startsWith("do:") })
     }
 
+    @Test fun `a title lookup that throws is reported to onActError once`() = runTest {
+        val seen = mutableListOf<Throwable>()
+        val h = Hands(title = "Dune", throwOnLookup = true)
+        VoiceLoop(Ears("continue where I left off", "yes"), h, onActError = { seen += it }).runOnce()
+        assertEquals(1, seen.size)
+        assertEquals("lookup failed", seen[0].message)
+    }
+
+    @Test fun `a very long title is cut before it is spoken`() {
+        val said = VoiceDialogue.resumeRepeatBack("x".repeat(200))
+        assertEquals("Continue ${"x".repeat(80)} where you left off. Say yes.", said)
+    }
+
+    @Test fun `a title of up to eighty characters is spoken whole`() {
+        val title = "y".repeat(80)
+        assertEquals("Continue $title where you left off. Say yes.", VoiceDialogue.resumeRepeatBack(title))
+    }
+
     @Test fun `a plain play with nothing loaded names the book too`() = runTest {
         val h = Hands(title = "Dune")
         VoiceLoop(Ears("play", "yes"), h).runOnce()
