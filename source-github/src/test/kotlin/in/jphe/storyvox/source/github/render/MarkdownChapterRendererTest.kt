@@ -67,7 +67,7 @@ class MarkdownChapterRendererTest {
             assertFalse("href survived for: $md -> $html", html.contains("script:") || html.contains("data:") || html.contains("vbscript"))
         }
         val ok = renderer.render(info, "[w](https://example.com/w) and [x](http://example.com/x)").htmlBody
-        assertTrue(ok.contains("""<a href="https://example.com/w">w</a>"""))
+        assertTrue("got: $ok", ok.contains("""<a href="https://example.com/w">w</a>"""))
         assertTrue(ok.contains("""<a href="http://example.com/x">x</a>"""))
     }
 
