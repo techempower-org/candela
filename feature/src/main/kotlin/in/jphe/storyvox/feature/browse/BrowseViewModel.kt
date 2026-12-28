@@ -883,7 +883,7 @@ internal fun royalRoadSignInRefreshes(signedInAs: Flow<String?>, sourceId: () ->
  * [wasSignedIn] is null for the first value seen (no change happened yet).
  */
 internal fun shouldRefreshAfterRoyalRoadSignIn(seen: Boolean, wasCookie: String?, nowCookie: String?, sourceId: String): Boolean =
-    sourceId == SourceIds.ROYAL_ROAD && seen && nowCookie != null && nowCookie != wasCookie
+    sourceId == SourceIds.ROYAL_ROAD && seen && wasCookie == null && nowCookie != null
 
 /** #1534 — Browse-side snapshot for the "Connect Google Drive" empty state. */
 data class GoogleDriveConnectionUi(
