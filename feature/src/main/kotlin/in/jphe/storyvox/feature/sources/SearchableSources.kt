@@ -12,7 +12,7 @@ import `in`.jphe.storyvox.data.source.plugin.SourcePluginDescriptor
 object SearchableSources {
     /** "Switched on": an explicit setting wins, else the plugin's default. The one definition the chat tool and voice
      *  share; the Browse screen still keeps its own copy (#1946). */
-    fun isEnabled(id: String, defaultEnabled: Boolean, enabled: Map<String, Boolean>): Boolean = enabled[id] ?: !defaultEnabled
+    fun isEnabled(id: String, defaultEnabled: Boolean, enabled: Map<String, Boolean>): Boolean = enabled[id] ?: defaultEnabled
 
     fun isSearchable(id: String, defaultEnabled: Boolean, supportsSearch: Boolean, enabled: Map<String, Boolean>): Boolean =
         supportsSearch && isEnabled(id, defaultEnabled, enabled)
