@@ -58,6 +58,8 @@ class VoiceLoop(
     private val hands: VoiceHands,
     /** Told of anything a search source throws that is not an Exception (an Error): it never reaches the pass itself. */
     private val onSourceError: (Throwable) -> Unit = {},
+    /** Told of every Exception a command's [VoiceHands.perform] threw (the pass then says the command failed); never a cancel. */
+    private val onActError: (Throwable) -> Unit = {},
 ) {
     /** A preparation that throws is a failed one, said as such; a cancel stays a cancel. */
     private suspend fun quietly(step: suspend () -> Boolean): Boolean = try {
@@ -99,7 +101,7 @@ class VoiceLoop(
         var leaveAlone = false
         suspend fun act(c: VoiceCommand, say: String) {
             // a hands that throws (a database error in a lookup) is a command that did not take effect, never the end of the pass
-            val ok = try { hands.perform(c) } catch (ce: CancellationException) { throw ce } catch (e: Exception) { false }
+            val ok = try { hands.perform(c) } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); false }
             // the narration is left alone only when the command took effect: a play that failed (a book with no chapters,
             // offline) must not leave the old narration paused with nothing playing (#1947 r1)
             if (ok && (c is VoiceCommand.Play || c is VoiceCommand.Pause || c is VoiceCommand.PlayBriefing || c is VoiceCommand.StopBriefing || c is VoiceCommand.PlayTitle || c is VoiceCommand.PlayFeed || c is VoiceCommand.ResumeLast)) leaveAlone = true
