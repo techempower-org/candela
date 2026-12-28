@@ -8,6 +8,7 @@ import `in`.jphe.storyvox.data.source.plugin.SourceCategory
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginDescriptor
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
 import `in`.jphe.storyvox.feature.api.SettingsRepositoryUi
+import `in`.jphe.storyvox.feature.sources.SearchableSources
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -117,7 +118,7 @@ internal fun catalogRows(
 ): List<SourceCatalogRow> = descriptors.map { descriptor ->
     SourceCatalogRow(
         descriptor = descriptor,
-        enabled = enabled[descriptor.id] ?: descriptor.defaultEnabled,
+        enabled = SearchableSources.isEnabled(descriptor.id, descriptor.defaultEnabled, enabled),
     )
 }
 

@@ -47,6 +47,7 @@ import `in`.jphe.storyvox.data.source.plugin.SourceCategory
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
 import `in`.jphe.storyvox.feature.R
 import `in`.jphe.storyvox.feature.api.SettingsRepositoryUi
+import `in`.jphe.storyvox.feature.sources.SearchableSources
 import `in`.jphe.storyvox.feature.browse.glyphByName
 import `in`.jphe.storyvox.feature.browse.sourceGlyph
 import `in`.jphe.storyvox.ui.component.BrassButton
@@ -380,7 +381,7 @@ internal fun sourcePickRows(
         displayName = descriptor.displayName,
         description = descriptor.description,
         category = descriptor.category,
-        enabled = enabled[descriptor.id] ?: descriptor.defaultEnabled,
+        enabled = SearchableSources.isEnabled(descriptor.id, descriptor.defaultEnabled, enabled),
         iconName = descriptor.iconName,
     )
 }

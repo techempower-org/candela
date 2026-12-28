@@ -8,6 +8,7 @@ import `in`.jphe.storyvox.data.source.plugin.SourceCategory
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginDescriptor
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
 import `in`.jphe.storyvox.feature.api.SettingsRepositoryUi
+import `in`.jphe.storyvox.feature.sources.SearchableSources
 import `in`.jphe.storyvox.playback.voice.EngineType
 import `in`.jphe.storyvox.playback.voice.VoiceCatalog
 import `in`.jphe.storyvox.playback.voice.VoiceFamilyDescriptor
@@ -54,7 +55,7 @@ internal fun pluginRows(
     descriptors: List<SourcePluginDescriptor>,
     enabled: Map<String, Boolean>,
 ): List<PluginManagerRow> = descriptors.map { descriptor ->
-    PluginManagerRow(descriptor = descriptor, enabled = enabled[descriptor.id] ?: descriptor.defaultEnabled)
+    PluginManagerRow(descriptor = descriptor, enabled = SearchableSources.isEnabled(descriptor.id, descriptor.defaultEnabled, enabled))
 }
 
 /**
