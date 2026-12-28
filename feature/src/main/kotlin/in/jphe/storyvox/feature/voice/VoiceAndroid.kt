@@ -184,6 +184,11 @@ class PlayerVoiceHands @Inject constructor(
         return ok
     }
 
+    override suspend fun lastPlayedTitle(): String? {
+        val t = resolver.mostRecent() ?: return null
+        return findBooks("").firstOrNull { it.id == t.fictionId }?.title
+    }
+
     override suspend fun speak(text: String) {
         // speakText returns when speech STARTS (EnginePlayer.speak): subscribe first, speak, and wait for the engine's
         // Speaking then Idle before the mic opens; the old length estimate is only the ceiling (#1920 item 1)
