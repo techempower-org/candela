@@ -7,6 +7,7 @@ import org.commonmark.node.Image
 import org.commonmark.node.Link
 import org.commonmark.node.Node
 import org.commonmark.parser.Parser
+import org.commonmark.renderer.html.DefaultUrlSanitizer
 import org.commonmark.renderer.html.HtmlRenderer
 import org.commonmark.renderer.text.TextContentRenderer
 import javax.inject.Inject
@@ -44,6 +45,8 @@ internal class MarkdownChapterRenderer @Inject constructor() {
     private val htmlRenderer: HtmlRenderer = HtmlRenderer.builder()
         .escapeHtml(true)
         .sanitizeUrls(true)
+        // Only these schemes keep their href; the library default also lets data: through.
+        .urlSanitizer(DefaultUrlSanitizer(listOf("http", "https", "mailto")))
         .softbreak("<br />\n")
         .build()
     private val textRenderer: TextContentRenderer = TextContentRenderer.builder().build()
