@@ -5,6 +5,9 @@ import `in`.jphe.storyvox.data.source.filter.FilterState
 import `in`.jphe.storyvox.feature.api.BrowseSource
 import `in`.jphe.storyvox.feature.api.MemPalaceFilter
 import org.junit.Assert.assertEquals
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -94,6 +97,23 @@ class RoyalRoadSearchGateTest {
     @Test fun `the prompt goes once the source stops answering auth required`() {
         assertTrue(showRoyalRoadSignInCta(SourceIds.ROYAL_ROAD, royalRoadSignedIn = true, authRequired = true, hasItems = false))
         assertFalse(showRoyalRoadSignInCta(SourceIds.ROYAL_ROAD, royalRoadSignedIn = true, authRequired = false, hasItems = false))
+    }
+
+    // --- the flow that drives the refresh (#1871 r2): each row is the whole path from sessions to refreshes ---
+
+    private suspend fun refreshes(vararg signedIn: Boolean, source: String = SourceIds.ROYAL_ROAD): Int =
+        royalRoadSignInRefreshes(flowOf(*signedIn.toTypedArray()), { source }).toList().size
+
+    @Test fun `signing in on Royal Road refreshes once`() = runTest { assertEquals(1, refreshes(false, true)) }
+
+    @Test fun `already signed in at the start refreshes nothing`() = runTest { assertEquals(0, refreshes(true)) }
+
+    @Test fun `a repeated signed-in value refreshes nothing`() = runTest { assertEquals(0, refreshes(true, true)) }
+
+    @Test fun `signing in, out and in again refreshes twice`() = runTest { assertEquals(2, refreshes(false, true, false, true)) }
+
+    @Test fun `signing in while another source is showing refreshes nothing`() = runTest {
+        assertEquals(0, refreshes(false, true, source = SourceIds.AO3))
     }
 
     // The sign-in branch has to sit ahead of the skeleton branch in BrowseScreen's

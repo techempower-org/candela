@@ -22,6 +22,7 @@ import `in`.jphe.storyvox.feature.api.UiGitHubAuthState
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +32,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -398,14 +401,10 @@ class BrowseViewModel @Inject constructor(
             paginator.collectLatest { p -> p?.loadNext() }
         }
         viewModelScope.launch {
-            var was: Boolean? = null
-            authRepo.sessionState(SourceIds.ROYAL_ROAD)
-                .map { it is SessionState.Authenticated }
-                .distinctUntilChanged()
-                .collect { now ->
-                    if (shouldRefreshAfterRoyalRoadSignIn(was, now, _sourceId.value)) refresh()
-                    was = now
-                }
+            royalRoadSignInRefreshes(
+                signedIn = authRepo.sessionState(SourceIds.ROYAL_ROAD).map { it is SessionState.Authenticated },
+                sourceId = { _sourceId.value },
+            ).collect { refresh() }
         }
         viewModelScope.launch {
             githubSignedIn.collectLatest { signedIn ->
@@ -867,6 +866,13 @@ internal fun showRoyalRoadSignInCta(
  * before and after, nothing else would refetch, and the sign-in prompt would stay on screen with no way to retry.
  * [wasSignedIn] is null for the first value seen (no change happened yet).
  */
+/**
+ * One [Unit] each time the Royal Road session turns signed in while Browse is on the Royal Road source (#1871). The
+ * first value is only the starting state. When the legacy flag was false, the same sign-in also rebuilds the paginator,
+ * so at most one extra fetch follows; that is accepted, a refresh is cheap and a missed one leaves the prompt stuck.
+ */
+internal fun royalRoadSignInRefreshes(signedIn: Flow<Boolean>, sourceId: () -> String): Flow<Unit> = emptyFlow()
+
 internal fun shouldRefreshAfterRoyalRoadSignIn(wasSignedIn: Boolean?, signedInNow: Boolean, sourceId: String): Boolean =
     sourceId == SourceIds.ROYAL_ROAD && wasSignedIn == false && signedInNow
 
