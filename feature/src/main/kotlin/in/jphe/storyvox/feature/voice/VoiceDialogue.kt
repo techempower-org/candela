@@ -313,7 +313,8 @@ object VoiceDialogue {
     }
 
     /** The resume repeat-back, naming the book when its title is known so a stale record is caught before the yes. */
-    fun resumeRepeatBack(title: String?): String = repeatBack(VoiceCommand.ResumeLast)
+    fun resumeRepeatBack(title: String?): String =
+        if (title.isNullOrBlank()) repeatBack(VoiceCommand.ResumeLast) else "Continue ${title.trim()} where you left off. Say yes."
 
     fun done(c: VoiceCommand): String = when (c) {
         VoiceCommand.Play -> "Playing."
