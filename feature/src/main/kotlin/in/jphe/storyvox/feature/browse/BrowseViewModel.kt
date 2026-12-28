@@ -836,6 +836,17 @@ data class NotionConnectionUi(
 internal fun notionPaginatorRefreshKey(sourceId: String, notionConfigKey: String): String =
     if (sourceId == SourceIds.NOTION_PAT) notionConfigKey else ""
 
+/**
+ * Issue #1871 — whether Browse shows the Royal Road sign-in prompt in place
+ * of the listing. Today: only while signed out.
+ */
+internal fun showRoyalRoadSignInCta(
+    sourceId: String,
+    royalRoadSignedIn: Boolean,
+    authRequired: Boolean,
+    hasItems: Boolean,
+): Boolean = sourceId == SourceIds.ROYAL_ROAD && !royalRoadSignedIn
+
 /** #1534 — Browse-side snapshot for the "Connect Google Drive" empty state. */
 data class GoogleDriveConnectionUi(
     val oauthAvailable: Boolean = false,
