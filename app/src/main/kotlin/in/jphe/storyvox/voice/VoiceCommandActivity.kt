@@ -45,7 +45,12 @@ class VoiceCommandActivity : ComponentActivity() {
     private fun runLoop() {
         lifecycleScope.launch {
             try {
-                VoiceLoop(ears, hands, onSourceError = { android.util.Log.w("VoiceLoop", "a search source failed: ${it::class.java.simpleName}") }).runOnce()
+                VoiceLoop(
+                    ears,
+                    hands,
+                    onSourceError = { android.util.Log.w("VoiceLoop", "a search source failed: ${it::class.java.simpleName}") },
+                    onActError = { android.util.Log.w("VoiceLoop", "a command failed: ${it::class.java.simpleName}") },
+                ).runOnce()
             } finally {
                 finish()
             }
