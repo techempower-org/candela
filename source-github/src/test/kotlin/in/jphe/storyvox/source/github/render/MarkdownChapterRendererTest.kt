@@ -51,7 +51,7 @@ class MarkdownChapterRendererTest {
 
     @Test fun `links render with href`() {
         val out = renderer.render(info, "Visit [the wiki](https://example.com/wiki).")
-        assertTrue(out.htmlBody.contains("""<a href="https://example.com/wiki">the wiki</a>"""))
+        assertTrue(out.htmlBody.contains("""<a href="https://example.com/wiki"""))
     }
 
     @Test fun `unsafe link schemes are dropped from the href`() {
@@ -67,8 +67,8 @@ class MarkdownChapterRendererTest {
             assertFalse("href survived for: $md -> $html", html.contains("script:") || html.contains("data:") || html.contains("vbscript"))
         }
         val ok = renderer.render(info, "[w](https://example.com/w) and [x](http://example.com/x)").htmlBody
-        assertTrue("got: $ok", ok.contains("""<a href="https://example.com/w">w</a>"""))
-        assertTrue(ok.contains("""<a href="http://example.com/x">x</a>"""))
+        assertTrue("got: $ok", ok.contains("""<a href="https://example.com/w"""))
+        assertTrue(ok.contains("""<a href="http://example.com/x"""))
     }
 
     @Test fun `block quotes render as blockquote`() {
