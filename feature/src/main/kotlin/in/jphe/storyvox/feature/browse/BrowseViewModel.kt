@@ -860,8 +860,10 @@ internal fun showRoyalRoadSignInCta(
     (!royalRoadSignedIn || (authRequired && !hasItems))
 
 /**
- * One [Unit] each time the Royal Road session turns signed in while Browse is on the Royal Road source (#1871). The
- * first value is only the starting state. When the legacy flag was false, the same sign-in also rebuilds the paginator,
+ * One [Unit] each time the Royal Road session turns signed in, or is replaced by a session with another cookie (the
+ * legacy case: the old session had no auth row, the signed-in Boolean stays true, so a Boolean change cannot see a
+ * sign-in), while Browse is on the Royal Road source (#1871). [signedInAs] is the session's cookie, or null when not
+ * signed in; the same cookie with its metadata filled in later is not a sign-in. The first value is only the starting state. When the legacy flag was false, the same sign-in also rebuilds the paginator,
  * so at most one extra fetch follows; that is accepted, a refresh is cheap and a missed one leaves the prompt stuck.
  */
 internal fun royalRoadSignInRefreshes(signedInAs: Flow<String?>, sourceId: () -> String): Flow<Unit> = flow {
@@ -881,7 +883,7 @@ internal fun royalRoadSignInRefreshes(signedInAs: Flow<String?>, sourceId: () ->
  * [wasSignedIn] is null for the first value seen (no change happened yet).
  */
 internal fun shouldRefreshAfterRoyalRoadSignIn(seen: Boolean, wasCookie: String?, nowCookie: String?, sourceId: String): Boolean =
-    sourceId == SourceIds.ROYAL_ROAD && seen && wasCookie == null && nowCookie != null
+    sourceId == SourceIds.ROYAL_ROAD && seen && nowCookie != null && nowCookie != wasCookie
 
 /** #1534 — Browse-side snapshot for the "Connect Google Drive" empty state. */
 data class GoogleDriveConnectionUi(
