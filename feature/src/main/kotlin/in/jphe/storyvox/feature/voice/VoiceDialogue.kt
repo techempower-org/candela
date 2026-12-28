@@ -312,6 +312,9 @@ object VoiceDialogue {
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> error("a question is never confirmed")
     }
 
+    /** The resume repeat-back, naming the book when its title is known so a stale record is caught before the yes. */
+    fun resumeRepeatBack(title: String?): String = repeatBack(VoiceCommand.ResumeLast)
+
     fun done(c: VoiceCommand): String = when (c) {
         VoiceCommand.Play -> "Playing."
         VoiceCommand.Pause -> "Paused."
