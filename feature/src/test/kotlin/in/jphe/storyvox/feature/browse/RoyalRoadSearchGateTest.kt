@@ -78,20 +78,24 @@ class RoyalRoadSearchGateTest {
     }
 
     @Test fun `a sign-in on Royal Road refreshes the listing`() {
-        assertTrue(shouldRefreshAfterRoyalRoadSignIn(wasSignedIn = false, signedInNow = true, sourceId = SourceIds.ROYAL_ROAD))
+        assertTrue(shouldRefreshAfterRoyalRoadSignIn(seen = true, wasCookie = null, nowCookie = "c1", sourceId = SourceIds.ROYAL_ROAD))
+    }
+
+    @Test fun `a replacement session with a new cookie refreshes, the legacy case with no auth row`() {
+        assertTrue(shouldRefreshAfterRoyalRoadSignIn(seen = true, wasCookie = "old", nowCookie = "new", sourceId = SourceIds.ROYAL_ROAD))
     }
 
     @Test fun `the first value seen is not a sign-in`() {
-        assertFalse(shouldRefreshAfterRoyalRoadSignIn(wasSignedIn = null, signedInNow = true, sourceId = SourceIds.ROYAL_ROAD))
+        assertFalse(shouldRefreshAfterRoyalRoadSignIn(seen = false, wasCookie = null, nowCookie = "c1", sourceId = SourceIds.ROYAL_ROAD))
     }
 
     @Test fun `staying signed in, or signing out, does not refresh`() {
-        assertFalse(shouldRefreshAfterRoyalRoadSignIn(wasSignedIn = true, signedInNow = true, sourceId = SourceIds.ROYAL_ROAD))
-        assertFalse(shouldRefreshAfterRoyalRoadSignIn(wasSignedIn = true, signedInNow = false, sourceId = SourceIds.ROYAL_ROAD))
+        assertFalse(shouldRefreshAfterRoyalRoadSignIn(seen = true, wasCookie = "c1", nowCookie = "c1", sourceId = SourceIds.ROYAL_ROAD))
+        assertFalse(shouldRefreshAfterRoyalRoadSignIn(seen = true, wasCookie = "c1", nowCookie = null, sourceId = SourceIds.ROYAL_ROAD))
     }
 
     @Test fun `a Royal Road sign-in does not refresh another source's listing`() {
-        assertFalse(shouldRefreshAfterRoyalRoadSignIn(wasSignedIn = false, signedInNow = true, sourceId = SourceIds.AO3))
+        assertFalse(shouldRefreshAfterRoyalRoadSignIn(seen = true, wasCookie = null, nowCookie = "c1", sourceId = SourceIds.AO3))
     }
 
     @Test fun `the prompt goes once the source stops answering auth required`() {
@@ -101,24 +105,32 @@ class RoyalRoadSearchGateTest {
 
     // --- the flow that drives the refresh (#1871 r2): each row is the whole path from sessions to refreshes ---
 
-    private suspend fun refreshes(vararg signedIn: Boolean, source: String = SourceIds.ROYAL_ROAD): Int =
+    private suspend fun refreshes(vararg signedIn: String?, source: String = SourceIds.ROYAL_ROAD): Int =
         royalRoadSignInRefreshes(flowOf(*signedIn.toTypedArray()), { source }).toList().size
 
-    @Test fun `signing in on Royal Road refreshes once`() = runTest { assertEquals(1, refreshes(false, true)) }
+    @Test fun `signing in on Royal Road refreshes once`() = runTest { assertEquals(1, refreshes(null, "a")) }
 
-    @Test fun `already signed in at the start refreshes nothing`() = runTest { assertEquals(0, refreshes(true)) }
+    @Test fun `a new cookie over an old session refreshes once, the stuck-prompt legacy case`() = runTest {
+        assertEquals(1, refreshes("old", "new"))
+    }
 
-    @Test fun `a repeated signed-in value refreshes nothing`() = runTest { assertEquals(0, refreshes(true, true)) }
+    @Test fun `the same cookie with its metadata filled in later refreshes nothing`() = runTest {
+        assertEquals(0, refreshes("old", "old"))
+    }
 
-    @Test fun `signing in, out and in again refreshes twice`() = runTest { assertEquals(2, refreshes(false, true, false, true)) }
+    @Test fun `already signed in at the start refreshes nothing`() = runTest { assertEquals(0, refreshes("a")) }
+
+    @Test fun `a repeated signed-in value refreshes nothing`() = runTest { assertEquals(0, refreshes("a", "a")) }
+
+    @Test fun `signing in, out and in again refreshes twice`() = runTest { assertEquals(2, refreshes(null, "a", null, "b")) }
 
     @Test fun `signing in while another source is showing refreshes nothing`() = runTest {
-        assertEquals(0, refreshes(false, true, source = SourceIds.AO3))
+        assertEquals(0, refreshes(null, "a", source = SourceIds.AO3))
     }
 
     @Test fun `the source is read again for each value, not once at the start`() = runTest {
         val sources = ArrayDeque(listOf(SourceIds.AO3, SourceIds.ROYAL_ROAD))
-        val n = royalRoadSignInRefreshes(flowOf(false, true), { sources.removeFirst() }).toList().size
+        val n = royalRoadSignInRefreshes(flowOf(null, "a"), { sources.removeFirst() }).toList().size
         assertEquals(1, n)
     }
 

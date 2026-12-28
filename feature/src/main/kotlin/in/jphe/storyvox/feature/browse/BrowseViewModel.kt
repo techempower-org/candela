@@ -401,7 +401,7 @@ class BrowseViewModel @Inject constructor(
         }
         viewModelScope.launch {
             royalRoadSignInRefreshes(
-                signedIn = authRepo.sessionState(SourceIds.ROYAL_ROAD).map { it is SessionState.Authenticated },
+                signedInAs = authRepo.sessionState(SourceIds.ROYAL_ROAD).map { (it as? SessionState.Authenticated)?.cookieHeader },
                 sourceId = { _sourceId.value },
             ).collect { refresh() }
         }
@@ -864,10 +864,12 @@ internal fun showRoyalRoadSignInCta(
  * first value is only the starting state. When the legacy flag was false, the same sign-in also rebuilds the paginator,
  * so at most one extra fetch follows; that is accepted, a refresh is cheap and a missed one leaves the prompt stuck.
  */
-internal fun royalRoadSignInRefreshes(signedIn: Flow<Boolean>, sourceId: () -> String): Flow<Unit> = flow {
-    var was: Boolean? = null
-    signedIn.distinctUntilChanged().collect { now ->
-        if (shouldRefreshAfterRoyalRoadSignIn(was, now, sourceId())) emit(Unit)
+internal fun royalRoadSignInRefreshes(signedInAs: Flow<String?>, sourceId: () -> String): Flow<Unit> = flow {
+    var seen = false
+    var was: String? = null
+    signedInAs.distinctUntilChanged().collect { now ->
+        if (shouldRefreshAfterRoyalRoadSignIn(seen, was, now, sourceId())) emit(Unit)
+        seen = true
         was = now
     }
 }
@@ -878,8 +880,8 @@ internal fun royalRoadSignInRefreshes(signedIn: Flow<Boolean>, sourceId: () -> S
  * before and after, nothing else would refetch, and the sign-in prompt would stay on screen with no way to retry.
  * [wasSignedIn] is null for the first value seen (no change happened yet).
  */
-internal fun shouldRefreshAfterRoyalRoadSignIn(wasSignedIn: Boolean?, signedInNow: Boolean, sourceId: String): Boolean =
-    sourceId == SourceIds.ROYAL_ROAD && wasSignedIn == false && signedInNow
+internal fun shouldRefreshAfterRoyalRoadSignIn(seen: Boolean, wasCookie: String?, nowCookie: String?, sourceId: String): Boolean =
+    sourceId == SourceIds.ROYAL_ROAD && seen && wasCookie == null && nowCookie != null
 
 /** #1534 — Browse-side snapshot for the "Connect Google Drive" empty state. */
 data class GoogleDriveConnectionUi(
