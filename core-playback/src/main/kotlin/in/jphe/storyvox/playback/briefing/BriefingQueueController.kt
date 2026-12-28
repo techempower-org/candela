@@ -47,6 +47,8 @@ class BriefingQueueController(
     private val sessionStore: BriefingSessionStore = BriefingSessionStore.None,
     private val clock: () -> Long = System::currentTimeMillis,
     private val itemPlayer: BriefingItemPlayer = BriefingItemPlayer { f, c -> controller.play(f, c) },
+    private val intros: BriefingIntros = BriefingIntros.None,
+    private val onProblem: (String) -> Unit = {},
 ) {
     /**
      * Hilt entry point. The real app gets a long-lived Default-dispatcher scope
@@ -206,6 +208,9 @@ class BriefingQueueController(
     }
 
     internal companion object {
+        /** #1847 — the longest an intro may hold an item back before it plays without it. */
+        const val INTRO_TIMEOUT_MS: Long = 20_000L
+
         /** A briefing interrupted this long ago is no longer worth resuming. */
         const val STALE_AFTER_MS: Long = 12L * 60 * 60 * 1000
 

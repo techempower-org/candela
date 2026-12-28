@@ -11,12 +11,16 @@ import `in`.jphe.storyvox.playback.PlaybackUiEvent
 import `in`.jphe.storyvox.playback.SleepTimerMode
 import `in`.jphe.storyvox.playback.diagnostics.WaitReason
 import `in`.jphe.storyvox.playback.tts.RecapPlaybackState
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -218,6 +222,85 @@ class BriefingQueueControllerTest {
         runCurrent()
         assertTrue(queue.session.value?.finished == true)
         assertNull("finishing clears it", store.saved)
+    }
+
+    // ─── #1847 spoken intros ────────────────────────────────────────────────
+
+    /** Log of intro and play calls in the order they happened. */
+    private fun introQueue(
+        scope: kotlinx.coroutines.CoroutineScope,
+        log: MutableList<String>,
+        problems: MutableList<String> = mutableListOf(),
+        intro: suspend (BriefingItem, Int, Int) -> Unit = { i, idx, total -> log += "intro:${i.chapterId}@$idx/$total" },
+    ) = BriefingQueueController(
+        RecordingController(),
+        FakeBuilder((1..3).map(::item)),
+        scope,
+        itemPlayer = BriefingItemPlayer { _, c -> log += "play:$c" },
+        intros = BriefingIntros { i, idx, total -> intro(i, idx, total) },
+        onProblem = { problems += it },
+    )
+
+    @Test fun `the intro is spoken before its item plays, with the position`() = runTest {
+        val log = mutableListOf<String>()
+        val queue = introQueue(backgroundScope, log)
+        queue.start(BriefingConfig(emptyList()))
+        runCurrent()
+        assertEquals(listOf("intro:c1@0/3", "play:c1"), log)
+    }
+
+    @Test fun `the next item gets its intro after the previous one finishes`() = runTest {
+        val log = mutableListOf<String>()
+        val controller = RecordingController()
+        val queue = BriefingQueueController(
+            controller,
+            FakeBuilder((1..3).map(::item)),
+            backgroundScope,
+            itemPlayer = BriefingItemPlayer { _, c -> log += "play:$c" },
+            intros = BriefingIntros { i, idx, total -> log += "intro:${i.chapterId}@$idx/$total" },
+        )
+        queue.start(BriefingConfig(emptyList()))
+        runCurrent()
+        controller.emittableEvents.emit(PlaybackUiEvent.ChapterDone("c1"))
+        runCurrent()
+        assertEquals(listOf("intro:c1@0/3", "play:c1", "intro:c2@1/3", "play:c2"), log)
+    }
+
+    @Test fun `an intro that throws is reported and the item still plays`() = runTest {
+        val log = mutableListOf<String>()
+        val problems = mutableListOf<String>()
+        val queue = introQueue(backgroundScope, log, problems) { _, _, _ -> throw IllegalStateException("engine gone") }
+        queue.start(BriefingConfig(emptyList()))
+        runCurrent()
+        assertEquals(listOf("play:c1"), log)
+        assertEquals(1, problems.size)
+    }
+
+    @Test fun `an intro that never ends holds the item back only until the timeout`() = runTest {
+        val log = mutableListOf<String>()
+        val problems = mutableListOf<String>()
+        val queue = introQueue(backgroundScope, log, problems) { _, _, _ -> awaitCancellation() }
+        val started = launch { queue.start(BriefingConfig(emptyList())) }
+        runCurrent()
+        assertEquals(emptyList<String>(), log)
+        advanceTimeBy(BriefingQueueController.INTRO_TIMEOUT_MS + 1)
+        runCurrent()
+        started.join()
+        assertEquals(listOf("play:c1"), log)
+        assertEquals(1, problems.size)
+    }
+
+    @Test fun `stopping the briefing while an intro is speaking plays no item`() = runTest {
+        val log = mutableListOf<String>()
+        val gate = CompletableDeferred<Unit>()
+        val queue = introQueue(backgroundScope, log) { _, _, _ -> gate.await() }
+        val started = launch { queue.start(BriefingConfig(emptyList())) }
+        runCurrent()
+        queue.stop()
+        gate.complete(Unit)
+        runCurrent()
+        started.join()
+        assertEquals(emptyList<String>(), log)
     }
 
     // ─── test doubles ─────────────────────────────────────────────────────────
