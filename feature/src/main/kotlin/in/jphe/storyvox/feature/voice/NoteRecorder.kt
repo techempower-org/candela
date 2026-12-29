@@ -8,6 +8,8 @@ package `in`.jphe.storyvox.feature.voice
 interface NoteRecorder {
     suspend fun start(): Boolean
     suspend fun stop(): Boolean
+    /** Abandons a recording that was started but must not go on (the pass could not tell the user): nothing is saved. */
+    suspend fun cancel() {}
 
     /** Records nothing. */
     object None : NoteRecorder {
