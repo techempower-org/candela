@@ -140,6 +140,9 @@ object VoiceCommandParser {
             "cancel sleep", "cancel timer", "no sleep timer", "stop sleep timer" -> return VoiceCommand.CancelSleep
             "help", "what can i say" -> return VoiceCommand.Help
             "read last note", "read latest note", "play last note", "play latest note" -> return VoiceCommand.ReadLastNote
+            // #1909: normalise drops a / my / the / to, so "add this to my library" is "add this library"
+            "add library", "add this library", "add this book library", "add it library",
+            "save library", "save this library", "save this book library" -> return VoiceCommand.AddThis
             // #1911: normalise drops a / my / the, so "take a note" is "take note" and "save my note" is "save note"
             "take note", "make note", "start note", "new note", "record note" -> return VoiceCommand.TakeNote
             "done", "stop note", "finish note", "save note", "end note", "stop recording" -> return VoiceCommand.StopNote
@@ -246,6 +249,7 @@ object VoiceDialogue {
     const val DIDNT_UNDERSTAND = "Sorry, I did not catch that. Say help to hear what you can say."
     const val CANCELLED = "Okay, cancelled."
     const val FAILED = "Sorry, that did not work."
+    const val NOTHING_TO_ADD = "Nothing is playing to add."
     /** The speech model is not on the phone, so nothing could be heard (JP's 1.17.3 test, 12-12: "it didn't hear anything"). */
     const val NO_MODEL = "I can't hear you yet: my speech model is not on this phone. I'm downloading it now, and I'll say when it's ready."
     const val MODEL_READY = "I can hear you now. To ask me something, tap the Talk to Candela tile, or double-press while nothing is playing."
@@ -260,6 +264,11 @@ object VoiceDialogue {
         return when (cmd) {
             VoiceCommand.NowPlaying -> VoiceTurn.Say(nowPlaying(facts))
             VoiceCommand.Help -> VoiceTurn.Say(HELP)
+            VoiceCommand.AddThis -> {
+                val id = facts.fictionId?.trim().orEmpty()
+                if (id.isEmpty()) VoiceTurn.Say(NOTHING_TO_ADD)
+                else VoiceCommand.AddToLibrary(id, facts.fictionTitle?.takeIf { it.isNotBlank() } ?: "this book").let { VoiceTurn.Confirm(repeatBack(it), it) }
+            }
             VoiceCommand.TakeNote, VoiceCommand.StopNote -> VoiceTurn.Say(NOTE_VIA_LOOP_ONLY)
             else -> VoiceTurn.Confirm(repeatBack(cmd), cmd)
         }
