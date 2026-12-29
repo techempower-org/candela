@@ -870,7 +870,10 @@ internal fun showRoyalRoadSignInCta(
  * One [Unit] each time the Royal Road session turns signed in, or is replaced by a session with another cookie (the
  * legacy case: the old session had no auth row, the signed-in Boolean stays true, so a Boolean change cannot see a
  * sign-in), while Browse is on the Royal Road source (#1871). [signedInAs] is the session's cookie, or null when not
- * signed in; the same cookie with its metadata filled in later is not a sign-in. The first value is only the starting state. When the legacy flag was false, the same sign-in also rebuilds the paginator,
+ * signed in; the same cookie with its metadata filled in later is not a sign-in. The first value is only the starting state.
+ * [paginatorSource] is the source the CURRENT paginator was built for: Browse's own source id changes before its
+ * paginator does, and a refresh then would reload the previous source's listing. Skipping is safe: the Royal Road
+ * paginator that arrives after the session change is new and loads by itself. The cookie is never logged. When the legacy flag was false, the same sign-in also rebuilds the paginator,
  * so at most one extra fetch follows; that is accepted, a refresh is cheap and a missed one leaves the prompt stuck.
  */
 internal fun royalRoadSignInRefreshes(
@@ -881,7 +884,7 @@ internal fun royalRoadSignInRefreshes(
     var seen = false
     var was: String? = null
     signedInAs.distinctUntilChanged().collect { now ->
-        if (shouldRefreshAfterRoyalRoadSignIn(seen, was, now, sourceId())) emit(Unit)
+        if (shouldRefreshAfterRoyalRoadSignIn(seen, was, now, sourceId()) && paginatorSource() == SourceIds.ROYAL_ROAD) emit(Unit)
         seen = true
         was = now
     }
@@ -891,7 +894,8 @@ internal fun royalRoadSignInRefreshes(
  * Issue #1871 — after a Royal Road sign-in the paginator has to be refreshed by hand: in the legacy case (the old
  * flag says signed in, the source's auth row was missing) the signed-in boolean, and so the paginator key, is true
  * before and after, nothing else would refetch, and the sign-in prompt would stay on screen with no way to retry.
- * [wasSignedIn] is null for the first value seen (no change happened yet).
+ * [seen] is false for the first value of the session flow (no change happened yet); [wasCookie] and [nowCookie] are the
+ * session's cookie before and after, null when signed out. A new cookie over an old one is a replaced session.
  */
 internal fun shouldRefreshAfterRoyalRoadSignIn(seen: Boolean, wasCookie: String?, nowCookie: String?, sourceId: String): Boolean =
     sourceId == SourceIds.ROYAL_ROAD && seen && nowCookie != null && nowCookie != wasCookie
