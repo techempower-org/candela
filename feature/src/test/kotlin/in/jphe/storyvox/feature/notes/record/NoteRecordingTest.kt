@@ -4,6 +4,7 @@ import `in`.jphe.storyvox.feature.voice.AudioNoteRecorder
 import `in`.jphe.storyvox.feature.voice.NoteCapNotice
 import `in`.jphe.storyvox.feature.voice.NoteSaveFailedException
 import java.io.File
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
@@ -21,6 +22,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /** #1911: starting, saving and abandoning a note recording by voice, over fakes of the recorder, the service and the store. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class NoteRecordingTest {
     private val log = mutableListOf<String>()
 
@@ -377,6 +379,29 @@ class NoteRecordingTest {
         runCurrent()
         assertEquals(emptyList<String>(), log)
         assertTrue(capture.isRecording)
+    }
+
+    @Test fun `a screen take claimed after a done gets its own limit, not the finished take's old deadline`() = runTest {
+        val capture = FakeCapture()
+        val store = FakeStore()
+        val r = rec(capture = capture, store = store, scope = backgroundScope, capMs = 1_000L)
+        r.start()
+        advanceTimeBy(600)
+        assertEquals(SaveOutcome.Saved, r.stopAndSave())
+        capture.startFromScreen(File("/rec/screen.m4a"))
+        assertTrue(r.start())            // claimed at 600 ms: its limit is 1600 ms
+        log.clear()
+        advanceTimeBy(400)               // 1000 ms, the finished take's old deadline
+        runCurrent()
+        assertEquals(emptyList<String>(), log)
+        assertTrue(capture.isRecording)
+        advanceTimeBy(599)               // 1599 ms
+        runCurrent()
+        assertEquals(emptyList<String>(), log)
+        advanceTimeBy(1)                 // 1600 ms: claim time + cap
+        runCurrent()
+        assertEquals(listOf("capture.stop", "fg.stop", "store"), log)
+        assertEquals(2, store.saved.size)
     }
 
     @Test fun `a screen take the voice side claimed gets the limit`() = runTest {
