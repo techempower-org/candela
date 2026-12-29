@@ -43,6 +43,12 @@ class VoiceReadLibraryTest {
         assertEquals("You have 1 book: ${"x".repeat(VoiceDialogue.MAX_TITLE_CHARS)}.", t.text)
     }
 
+    @Test fun `a blank title is called an untitled book, not spoken as an empty name`() {
+        assertEquals(VoiceTurn.Say("You have 2 books: an untitled book and Worm."), VoiceDialogue.libraryTurn(books("", "Worm")))
+        assertEquals(VoiceTurn.Say("You have 1 book: an untitled book."), VoiceDialogue.libraryTurn(books("   ")))
+        assertEquals(VoiceTurn.Say("You have 4 books: A, an untitled book, C and 1 more."), VoiceDialogue.libraryTurn(books("A", "\t", "C", "D")))
+    }
+
     private class Hands(val library: List<VoiceBook> = emptyList(), val throwOnLibrary: Boolean = false) : VoiceHands {
         val log = mutableListOf<String>()
         override suspend fun facts() = VoicePlayerFacts("Book", "Ch 1", true)
