@@ -1,20 +1,17 @@
 package `in`.jphe.storyvox.feature.notes.ui
 
-import android.content.Context
-import android.content.Intent
 import androidx.compose.runtime.Immutable
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import `in`.jphe.storyvox.data.notes.NoteEntity
 import `in`.jphe.storyvox.data.notes.NotesRepository
 import `in`.jphe.storyvox.data.notes.TranscriptionStatus
 import `in`.jphe.storyvox.feature.notes.record.AudioRecorder
+import `in`.jphe.storyvox.feature.notes.record.MicForeground
+import `in`.jphe.storyvox.feature.notes.record.NoteCapture
 import `in`.jphe.storyvox.feature.notes.record.NoteRecording
-import `in`.jphe.storyvox.feature.notes.record.RecordingService
-import `in`.jphe.storyvox.playback.transcribe.offline.TranscriptionScheduler
+import `in`.jphe.storyvox.feature.notes.record.TranscriptionEnqueuer
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
@@ -68,12 +65,12 @@ sealed interface RecordEvent {
  */
 @HiltViewModel
 class NotesRecordViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val audioRecorder: AudioRecorder,
+    private val audioRecorder: NoteCapture,
     private val notesRepository: NotesRepository,
-    private val transcriptionScheduler: TranscriptionScheduler,
+    private val transcriptionScheduler: TranscriptionEnqueuer,
     @Named(NotesRepository.RECORDINGS_DIR_QUALIFIER) private val recordingsDir: File,
     private val noteRecording: NoteRecording,
+    private val micForeground: MicForeground,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(RecordUiState())
@@ -219,17 +216,11 @@ class NotesRecordViewModel @Inject constructor(
     }
 
     private fun startFgs() {
-        val intent = Intent(context, RecordingService::class.java).apply {
-            action = RecordingService.ACTION_START
-        }
-        runCatching { ContextCompat.startForegroundService(context, intent) }
+        runCatching { micForeground.start() }
     }
 
     private fun stopFgs() {
-        val intent = Intent(context, RecordingService::class.java).apply {
-            action = RecordingService.ACTION_STOP
-        }
-        runCatching { context.startService(intent) }
+        runCatching { micForeground.stop() }
     }
 
     override fun onCleared() {
