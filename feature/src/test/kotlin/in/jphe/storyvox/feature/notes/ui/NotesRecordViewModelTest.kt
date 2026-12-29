@@ -1,5 +1,7 @@
 package `in`.jphe.storyvox.feature.notes.ui
 
+import `in`.jphe.storyvox.data.notes.NoteDao
+import `in`.jphe.storyvox.data.notes.NoteEntity
 import `in`.jphe.storyvox.data.notes.NotesRepository
 import `in`.jphe.storyvox.feature.notes.record.MicForeground
 import `in`.jphe.storyvox.feature.notes.record.NoteCapture
@@ -9,6 +11,7 @@ import `in`.jphe.storyvox.feature.notes.record.SaveOutcome
 import `in`.jphe.storyvox.feature.notes.record.TranscriptionEnqueuer
 import java.io.File
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -47,7 +50,7 @@ class NotesRecordViewModelTest {
         override val isRecording get() = recording
         override val isPaused = false
         override val currentOutput get() = out
-        override val maxAmplitude = 0
+        override val maxAmplitude get() = 8000
         override fun start(outputFile: File): Boolean { recording = true; out = outputFile; return true }
         override fun elapsedMs() = 0L
         override fun pause() = Unit
@@ -66,6 +69,8 @@ class NotesRecordViewModelTest {
         val recording: NoteRecording,
         val capture: FakeCapture,
         val dao: FakeNoteDao,
+        /** Completed at once unless the harness was built gated: a gated store waits for it. */
+        val gate: CompletableDeferred<Unit>,
     )
 
     @Before
@@ -76,12 +81,20 @@ class NotesRecordViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun harness(capture: FakeCapture = FakeCapture()): Harness {
+    private fun harness(capture: FakeCapture = FakeCapture(), gated: Boolean = false): Harness {
         val foreground = object : MicForeground {
             override fun start() { log += "fg.start" }
             override fun stop() { log += "fg.stop" }
         }
         val dao = FakeNoteDao()
+        val gate = CompletableDeferred<Unit>()
+        if (!gated) gate.complete(Unit)
+        val gatedDao = object : NoteDao by dao {
+            override suspend fun upsert(note: NoteEntity) {
+                gate.await()
+                dao.upsert(note)
+            }
+        }
         val recording = NoteRecording(
             capture = capture,
             foreground = foreground,
@@ -92,21 +105,21 @@ class NotesRecordViewModelTest {
         )
         val vm = NotesRecordViewModel(
             capture,
-            NotesRepository(dao, tmp.root),
+            NotesRepository(gatedDao, tmp.root),
             TranscriptionEnqueuer { log += "enqueue:$it" },
             tmp.root,
             recording,
             foreground,
         )
-        return Harness(vm, recording, capture, dao)
+        return Harness(vm, recording, capture, dao, gate)
     }
 
     /**
      * The screen's ticker runs for the view model's whole life, so a test cancels the view model's scope at its end:
      * runTest otherwise runs the shared scheduler until it is idle, which an endless ticker never lets it be.
      */
-    private fun vmTest(capture: FakeCapture = FakeCapture(), body: suspend TestScope.(Harness) -> Unit) = runTest {
-        val h = harness(capture)
+    private fun vmTest(capture: FakeCapture = FakeCapture(), gated: Boolean = false, body: suspend TestScope.(Harness) -> Unit) = runTest {
+        val h = harness(capture, gated)
         try {
             body(h)
         } finally {
@@ -173,6 +186,38 @@ class NotesRecordViewModelTest {
         assertEquals(1, h.dao.all().size)
         assertTrue(log.any { it.startsWith("enqueue:") })
         assertFalse(h.vm.uiState.value.isRecording)
+        assertFalse(h.vm.uiState.value.isSaving)
+    }
+
+    @Test fun `a take replaced within one tick starts the waveform again`() = vmTest { h ->
+        assertTrue(h.recording.start())
+        advanceTimeBy(300)
+        runCurrent()
+        assertTrue(h.vm.uiState.value.amplitudes.size >= 2)
+        // the voice side drops one take and opens another between two ticks: the screen never saw it stop
+        h.capture.discard()
+        h.capture.start(File(tmp.root, "other.m4a"))
+        advanceTimeBy(100)
+        runCurrent()
+        assertEquals(1, h.vm.uiState.value.amplitudes.size)
+    }
+
+    @Test fun `the ticker leaves the saving state alone while another take runs`() = vmTest(gated = true) { h ->
+        h.vm.start()
+        advanceTimeBy(300)
+        runCurrent()
+        h.vm.stopAndSave()
+        runCurrent()
+        assertTrue(h.vm.uiState.value.isSaving)
+        // a voice take opens while the note is still being stored
+        assertTrue(h.recording.start())
+        advanceTimeBy(300)
+        runCurrent()
+        assertTrue(h.vm.uiState.value.isSaving)
+        assertFalse(h.vm.uiState.value.isRecording)
+        h.gate.complete(Unit)
+        advanceTimeBy(100)
+        runCurrent()
         assertFalse(h.vm.uiState.value.isSaving)
     }
 }

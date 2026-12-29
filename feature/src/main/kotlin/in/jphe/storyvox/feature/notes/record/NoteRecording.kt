@@ -210,7 +210,7 @@ class NoteRecording(
      * The voice pass cannot go on with its take (it could not tell the user): drops a take THIS side started, and only
      * releases the claim on one it took over from the Record screen, which goes on recording there.
      */
-    fun cancelVoiceTake(): Boolean {
+    suspend fun cancelVoiceTake(): Boolean {
         cancelCap()
         val started = voiceStartedFile
         voiceFile = null
