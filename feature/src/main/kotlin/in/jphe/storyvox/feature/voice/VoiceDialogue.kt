@@ -266,7 +266,8 @@ object VoiceDialogue {
             VoiceCommand.Help -> VoiceTurn.Say(HELP)
             VoiceCommand.AddThis -> {
                 val id = facts.fictionId?.trim().orEmpty()
-                VoiceCommand.AddToLibrary(id, facts.fictionTitle?.takeIf { it.isNotBlank() } ?: "this book").let { VoiceTurn.Confirm(repeatBack(it), it) }
+                if (id.isEmpty()) VoiceTurn.Say(NOTHING_TO_ADD)
+                else VoiceCommand.AddToLibrary(id, facts.fictionTitle?.takeIf { it.isNotBlank() } ?: "this book").let { VoiceTurn.Confirm(repeatBack(it), it) }
             }
             VoiceCommand.TakeNote, VoiceCommand.StopNote -> VoiceTurn.Say(NOTE_VIA_LOOP_ONLY)
             else -> VoiceTurn.Confirm(repeatBack(cmd), cmd)
@@ -359,7 +360,7 @@ object VoiceDialogue {
         VoiceCommand.StopBriefing -> "Stop the briefing. Say yes."
         VoiceCommand.PlayFeed -> "Play your feed. Say yes."
         is VoiceCommand.PlayTitle -> "Play ${c.title}. Say yes."
-        is VoiceCommand.AddToLibrary -> "Add ${c.title} to your library. Say yes."
+        is VoiceCommand.AddToLibrary -> "Add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library. Say yes."
         VoiceCommand.AddThis -> error("AddThis is turned into AddToLibrary by hear")
         VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
