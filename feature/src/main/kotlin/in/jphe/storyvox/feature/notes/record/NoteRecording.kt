@@ -178,19 +178,32 @@ class NoteRecording(
      * already being stored is not dropped.
      */
     fun closeScreen(): Boolean {
-        if (stopLock.isLocked || !capture.isRecording) return false
-        discard()
-        return true
+        if (!capture.isRecording) return false
+        return tryDiscard()
     }
 
     /** Abandons the take without saving anything. A take that is already closed and being stored is not the caller's to abandon. */
     fun discard() {
-        if (stopLock.isLocked) return
-        cancelCap()
-        voiceFile = null
-        voiceStartedFile = null
-        runCatching { capture.discard() }
-        runCatching { foreground.stop() }
+        tryDiscard()
+    }
+
+    /**
+     * [discard], reporting whether it ran. It takes the save lock itself for the whole drop: a save that is under way
+     * (the limit's or a "done") holds it, so the drop is skipped; one that starts meanwhile waits and then finds nothing
+     * recording, so a note is never saved while its file is being deleted.
+     */
+    private fun tryDiscard(): Boolean {
+        if (!stopLock.tryLock()) return false
+        try {
+            cancelCap()
+            voiceFile = null
+            voiceStartedFile = null
+            runCatching { capture.discard() }
+            runCatching { foreground.stop() }
+        } finally {
+            stopLock.unlock()
+        }
+        return true
     }
 
     /**
@@ -211,8 +224,7 @@ class NoteRecording(
      */
     fun abandonScreenTake(): Boolean {
         if (!capture.isRecording || voiceOwns()) return false
-        discard()
-        return true
+        return tryDiscard()
     }
 }
 
