@@ -136,6 +136,9 @@ object VoiceCommandParser {
             "cancel sleep", "cancel timer", "no sleep timer", "stop sleep timer" -> return VoiceCommand.CancelSleep
             "help", "what can i say" -> return VoiceCommand.Help
             "read last note", "read latest note", "play last note", "play latest note" -> return VoiceCommand.ReadLastNote
+            // #1909: normalise drops my / the / a / for / to and turns the apostrophe into a gap: "what's in my library" is "what s in library"
+            "what s in library", "whats in library", "what is in library", "read library", "list library",
+            "what books do i have", "which books do i have" -> return VoiceCommand.ReadLibrary
             // #1911: normalise drops a / my / the, so "take a note" is "take note" and "save my note" is "save note"
             "take note", "make note", "start note", "new note", "record note" -> return VoiceCommand.TakeNote
             "done", "stop note", "finish note", "save note", "end note", "stop recording" -> return VoiceCommand.StopNote
@@ -284,7 +287,17 @@ object VoiceDialogue {
     private const val NOTE_MAX_CHARS = 400
 
     /** #1909: the spoken answer to "what is in my library". */
-    fun libraryTurn(books: List<VoiceBook>): VoiceTurn = VoiceTurn.Say("")
+    fun libraryTurn(books: List<VoiceBook>): VoiceTurn {
+        if (books.isEmpty()) return VoiceTurn.Say("Your library is empty.")
+        val names = books.map { it.title.trim().take(MAX_TITLE_CHARS).trimEnd() }
+        val list = when {
+            names.size == 1 -> names[0]
+            names.size == 2 -> "${names[0]} and ${names[1]}"
+            names.size == 3 -> names.dropLast(1).joinToString(", ") + " and " + names.last()
+            else -> names.take(3).joinToString(", ") + " and ${names.size - 3} more"
+        }
+        return VoiceTurn.Say("You have ${names.size} ${if (names.size == 1) "book" else "books"}: $list.")
+    }
 
     /** Slice 5: the spoken answer to "read my last note"; a question, so never confirmed. */
     fun noteTurn(note: VoiceNote?): VoiceTurn {
