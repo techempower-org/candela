@@ -88,10 +88,10 @@ class VoiceNoteCommandsTest {
         override suspend fun listenOnce(): String? = heard.getOrNull(i++)
     }
 
-    private class Recorder(val startOk: Boolean = true, val stopOk: Boolean = true, val throwOnStart: Boolean = false) : NoteRecorder {
+    private class Recorder(val startOk: Boolean = true, val stopOk: Boolean = true, val throwOnStart: Boolean = false, val saveFails: Boolean = false) : NoteRecorder {
         val log = mutableListOf<String>()
         override suspend fun start(): Boolean { log += "start"; if (throwOnStart) throw IllegalStateException("mic"); return startOk }
-        override suspend fun stop(): Boolean { log += "stop"; return stopOk }
+        override suspend fun stop(): Boolean { log += "stop"; if (saveFails) throw NoteSaveFailedException(); return stopOk }
         override suspend fun cancel() { log += "cancel" }
     }
 
@@ -163,5 +163,13 @@ class VoiceNoteCommandsTest {
         assertTrue(thrown != null)
         assertEquals(listOf("start", "cancel"), r.log)
         assertEquals(listOf("pauseNarr", "resumeNarr"), h.log)
+    }
+
+    @Test fun `a take that was closed but could not be saved says so, not that nothing was recording`() = runBlocking {
+        val h = Hands()
+        val errors = mutableListOf<Throwable>()
+        VoiceLoop(Ears("done"), h, onActError = { errors += it }, noteRecorder = Recorder(saveFails = true)).runOnce()
+        assertEquals(1, errors.size)
+        assertEquals(listOf("pauseNarr", "say:${VoiceDialogue.NOTE_SAVE_FAILED}", "resumeNarr"), h.log)
     }
 }

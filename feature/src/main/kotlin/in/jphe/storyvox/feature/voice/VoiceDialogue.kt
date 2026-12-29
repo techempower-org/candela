@@ -300,6 +300,7 @@ object VoiceDialogue {
     const val NOTE_NOT_STARTED = "I could not start a note."
     const val NOTE_SAVED = "Note saved."
     const val NOTE_NONE_ACTIVE = "No note is being recorded."
+    const val NOTE_SAVE_FAILED = "I could not save that note."
     /** What [hear] answers to a note command: only the loop, through a [NoteRecorder], may start or stop a recording. */
     const val NOTE_VIA_LOOP_ONLY = "I cannot take notes from here."
     fun noFacts() = VoicePlayerFacts()

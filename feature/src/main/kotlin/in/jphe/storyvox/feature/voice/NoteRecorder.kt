@@ -7,6 +7,7 @@ package `in`.jphe.storyvox.feature.voice
  */
 interface NoteRecorder {
     suspend fun start(): Boolean
+    /** True when a note was saved, false when none was recording; throws [NoteSaveFailedException] when a take was stopped but not kept. */
     suspend fun stop(): Boolean
     /** Abandons a recording that was started but must not go on (the pass could not tell the user): nothing is saved. */
     suspend fun cancel() {}
@@ -17,3 +18,6 @@ interface NoteRecorder {
         override suspend fun stop(): Boolean = false
     }
 }
+
+/** [NoteRecorder.stop]: the take was closed but could not be kept. */
+class NoteSaveFailedException : Exception("the note could not be saved")

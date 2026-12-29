@@ -1,22 +1,31 @@
 package `in`.jphe.storyvox.feature.notes.record
 
 import `in`.jphe.storyvox.feature.voice.AudioNoteRecorder
+import `in`.jphe.storyvox.feature.voice.NoteSaveFailedException
 import java.io.File
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /** #1911: starting, saving and abandoning a note recording by voice, over fakes of the recorder, the service and the store. */
 class NoteRecordingTest {
     private val log = mutableListOf<String>()
 
+    private class BoomError : Error("boom")
+
     private inner class FakeCapture(
         var startResult: Boolean = true,
         var stopResult: Long = 1234L,
         var throwOnStart: Boolean = false,
         var throwOnStop: Boolean = false,
+        var errorOnStart: Boolean = false,
+        var errorOnStop: Boolean = false,
     ) : NoteCapture {
         private var recording = false
         private var out: File? = null
@@ -26,10 +35,13 @@ class NoteRecordingTest {
         override val maxAmplitude = 0
         override fun start(outputFile: File): Boolean {
             log += "capture.start:${outputFile.name}"
+            if (errorOnStart) throw BoomError()
             if (throwOnStart) throw IllegalStateException("mic")
             if (startResult) { recording = true; out = outputFile }
             return startResult
         }
+        /** A take begun from the Record screen: the recorder is opened with no NoteRecording involved. */
+        fun startFromScreen(file: File) { recording = true; out = file }
         override fun elapsedMs() = 0L
         override fun pause() = Unit
         override fun resume() = Unit
@@ -38,6 +50,7 @@ class NoteRecordingTest {
             val file = out
             recording = false
             out = null   // like the real recorder: the output is cleared by stop()
+            if (errorOnStop) throw BoomError()
             if (throwOnStop) throw IllegalStateException("stop")
             return if (file != null) stopResult else -1L
         }
@@ -49,10 +62,12 @@ class NoteRecordingTest {
         override fun stop() { log += "fg.stop" }
     }
 
-    private inner class FakeStore : NoteStore {
+    private inner class FakeStore(val throwOnSave: Boolean = false, val yieldFirst: Boolean = false) : NoteStore {
         val saved = mutableListOf<Triple<String, String, Long>>()
         override suspend fun saveRecorded(noteId: String, audioPath: String, durationMs: Long) {
             log += "store"
+            if (yieldFirst) yield()
+            if (throwOnSave) throw IllegalStateException("db")
             saved += Triple(noteId, audioPath, durationMs)
         }
     }
@@ -84,6 +99,16 @@ class NoteRecordingTest {
         assertEquals(listOf("fg.start", "capture.start:n1.m4a", "fg.stop"), log)
     }
 
+    @Test fun `an Error from the recorder on open still stops the service before it propagates`() {
+        try {
+            rec(capture = FakeCapture(errorOnStart = true)).start()
+            fail("the Error was swallowed")
+        } catch (e: BoomError) {
+            // expected
+        }
+        assertEquals(listOf("fg.start", "capture.start:n1.m4a", "fg.stop"), log)
+    }
+
     @Test fun `a service that cannot start means no recording and the recorder is never opened`() {
         assertFalse(rec(fg = FakeForeground(throwOnStart = true)).start())
         assertEquals(listOf("fg.start", "fg.stop"), log)
@@ -102,36 +127,67 @@ class NoteRecordingTest {
         val r = rec(store = store)
         r.start()
         log.clear()
-        assertTrue(r.stopAndSave())
+        assertEquals(SaveOutcome.Saved, r.stopAndSave())
         assertEquals(listOf("capture.stop", "fg.stop", "store"), log)
         assertEquals(listOf(Triple("n1", "/rec/n1.m4a", 1234L)), store.saved)
     }
 
-    @Test fun `done with nothing recording stores nothing and touches nothing`() = runBlocking {
+    @Test fun `done with nothing recording stores nothing but still stops the service`() = runBlocking {
         val store = FakeStore()
-        assertFalse(rec(store = store).stopAndSave())
-        assertEquals(emptyList<String>(), log)
+        assertEquals(SaveOutcome.NothingRecorded, rec(store = store).stopAndSave())
+        assertEquals(listOf("fg.stop"), log)
         assertTrue(store.saved.isEmpty())
     }
 
-    @Test fun `a take with no usable audio is not stored but the service is stopped`() = runBlocking {
+    @Test fun `a take with no usable audio is a failed save, not stored, the service stopped`() = runBlocking {
         val store = FakeStore()
         val r = rec(capture = FakeCapture(stopResult = -1L), store = store)
         r.start()
         log.clear()
-        assertFalse(r.stopAndSave())
+        assertEquals(SaveOutcome.Failed, r.stopAndSave())
         assertEquals(listOf("capture.stop", "fg.stop"), log)
         assertTrue(store.saved.isEmpty())
     }
 
-    @Test fun `a recorder that throws on stop still stops the service and stores nothing`() = runBlocking {
+    @Test fun `a recorder that throws on stop is a failed save and still stops the service`() = runBlocking {
         val store = FakeStore()
         val r = rec(capture = FakeCapture(throwOnStop = true), store = store)
         r.start()
         log.clear()
-        assertFalse(r.stopAndSave())
+        assertEquals(SaveOutcome.Failed, r.stopAndSave())
         assertEquals(listOf("capture.stop", "fg.stop"), log)
         assertTrue(store.saved.isEmpty())
+    }
+
+    @Test fun `an Error from the recorder on stop still stops the service before it propagates`() = runBlocking {
+        val r = rec(capture = FakeCapture(errorOnStop = true))
+        r.start()
+        log.clear()
+        try {
+            r.stopAndSave()
+            fail("the Error was swallowed")
+        } catch (e: BoomError) {
+            // expected
+        }
+        assertEquals(listOf("capture.stop", "fg.stop"), log)
+    }
+
+    @Test fun `a store that fails is a failed save and the recorder and service are already closed`() = runBlocking {
+        val r = rec(store = FakeStore(throwOnSave = true))
+        r.start()
+        log.clear()
+        assertEquals(SaveOutcome.Failed, r.stopAndSave())
+        assertEquals(listOf("capture.stop", "fg.stop", "store"), log)
+    }
+
+    @Test fun `a caller cancelled while the note is being stored still gets it stored`() = runBlocking {
+        val store = FakeStore(yieldFirst = true)
+        val r = rec(store = store)
+        r.start()
+        val job = async(start = CoroutineStart.UNDISPATCHED) { r.stopAndSave() }   // runs to the store's yield
+        job.cancel()
+        assertEquals(SaveOutcome.Saved, job.await())
+        assertEquals(listOf(Triple("n1", "/rec/n1.m4a", 1234L)), store.saved)
     }
 
     @Test fun `discard drops the take and stops the service`() {
@@ -142,7 +198,53 @@ class NoteRecordingTest {
         assertEquals(listOf("capture.discard", "fg.stop"), log)
     }
 
-    @Test fun `the voice recorder is true only for a recording that really started or was saved, and cancel discards`() = runBlocking {
+    @Test fun `leaving the Record screen keeps a take the voice side started`() {
+        val r = rec()
+        r.start()
+        log.clear()
+        assertTrue(r.voiceOwns())
+        assertFalse(r.abandonScreenTake())
+        assertEquals(emptyList<String>(), log)
+        runBlocking { assertEquals(SaveOutcome.Saved, r.stopAndSave()) }   // and a later "done" still reaches it
+    }
+
+    @Test fun `leaving the Record screen drops a take the screen started`() {
+        val capture = FakeCapture()
+        val r = rec(capture = capture)
+        capture.startFromScreen(File("/rec/screen.m4a"))
+        assertFalse(r.voiceOwns())
+        assertTrue(r.abandonScreenTake())
+        assertEquals(listOf("capture.discard", "fg.stop"), log)
+    }
+
+    @Test fun `a screen take the voice side claimed with take a note is kept when the screen goes`() {
+        val capture = FakeCapture()
+        val r = rec(capture = capture)
+        capture.startFromScreen(File("/rec/screen.m4a"))
+        assertTrue(r.start())
+        log.clear()
+        assertTrue(r.voiceOwns())
+        assertFalse(r.abandonScreenTake())
+        assertEquals(emptyList<String>(), log)
+    }
+
+    @Test fun `a voice take that was saved is no longer the voice side's, so a new screen take is the screen's`() = runBlocking {
+        val capture = FakeCapture()
+        val r = rec(capture = capture)
+        r.start()
+        r.stopAndSave()
+        capture.startFromScreen(File("/rec/screen2.m4a"))
+        log.clear()
+        assertFalse(r.voiceOwns())
+        assertTrue(r.abandonScreenTake())
+    }
+
+    @Test fun `with nothing recording leaving the screen touches nothing`() {
+        assertFalse(rec().abandonScreenTake())
+        assertEquals(emptyList<String>(), log)
+    }
+
+    @Test fun `the voice recorder is true only for a recording that really started or was saved, cancel discards, a failed save throws`() = runBlocking {
         val v = AudioNoteRecorder(rec(granted = false))
         assertFalse(v.start())
         assertFalse(v.stop())
@@ -151,5 +253,13 @@ class NoteRecordingTest {
         assertTrue(ok.start())
         ok.cancel()
         assertEquals(listOf("fg.start", "capture.start:n1.m4a", "capture.discard", "fg.stop"), log)
+        val failing = AudioNoteRecorder(rec(store = FakeStore(throwOnSave = true)))
+        failing.start()
+        try {
+            failing.stop()
+            fail("a failed save was reported as none recording or as saved")
+        } catch (e: NoteSaveFailedException) {
+            // expected
+        }
     }
 }
