@@ -259,7 +259,7 @@ class BriefingQueueController(
             onProblem("#1847 intro before ${item.chapterId} failed: ${e.javaClass.simpleName}")
         } finally {
             // Only this intro's own mark: a stop plus a new briefing may have set another since.
-            if (introToken === mine) introToken = null
+            introToken = null
         }
     }
 
