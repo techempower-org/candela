@@ -193,7 +193,7 @@ class NoteRecording(
      * recording, so a note is never saved while its file is being deleted.
      */
     private fun tryDiscard(): Boolean {
-        if (!stopLock.tryLock()) return false
+        if (stopLock.isLocked) return false
         try {
             cancelCap()
             voiceFile = null
@@ -201,7 +201,6 @@ class NoteRecording(
             runCatching { capture.discard() }
             runCatching { foreground.stop() }
         } finally {
-            stopLock.unlock()
         }
         return true
     }
