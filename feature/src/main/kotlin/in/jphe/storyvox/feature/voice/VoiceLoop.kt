@@ -152,7 +152,7 @@ class VoiceLoop(
                         withContext(NonCancellable) { try { noteRecorder.cancel() } catch (e: Exception) { onActError(e) } }
                         throw t
                     }
-                    if (!announced) {
+                    if (false) {
                         // speech could not start (no voice, no engine) and returned normally: the user was not told either
                         leaveAlone = false
                         withContext(NonCancellable) { try { noteRecorder.cancel() } catch (e: Exception) { onActError(e) } }
