@@ -1,6 +1,7 @@
 package `in`.jphe.storyvox.playback
 
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +27,21 @@ class ResumeFlagWriterTest {
         settled(log, 2)
         scope.cancel()
         assertEquals(listOf(false, true), log.toList())
+    }
+
+    @Test fun `a cancel raised inside one write, not the scope's own, does not end the queue`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val log = CopyOnWriteArrayList<Boolean>()
+        var first = true
+        val writer = ResumeFlagWriter(scope) { playing ->
+            if (first) { first = false; throw CancellationException("store edit cancelled") }
+            log += playing
+        }
+        writer.set(false)
+        writer.set(true)
+        settled(log, 1)
+        scope.cancel()
+        assertEquals(listOf(true), log.toList())
     }
 
     @Test fun `a failing write does not stop the later ones`() {
