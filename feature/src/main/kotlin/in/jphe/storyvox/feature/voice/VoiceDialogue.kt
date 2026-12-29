@@ -30,6 +30,8 @@ sealed interface VoiceCommand {
     data object ReadLastNote : VoiceCommand
     /** #1909: read the library's titles aloud (a question, never confirmed). */
     data object ReadLibrary : VoiceCommand
+    /** #1909: read the switched-on sources aloud (a question, never confirmed). */
+    data object ReadSources : VoiceCommand
     /** #1911: start recording a note. Handled by the loop through a [NoteRecorder], never confirmed. */
     data object TakeNote : VoiceCommand
     /** #1911: stop and save the note being recorded. */
@@ -148,6 +150,9 @@ object VoiceCommandParser {
             // #1909: normalise drops a / my / the / to, so "add this to my library" is "add this library"
             "add library", "add this library", "add this book library", "add it library",
             "save library", "save this library", "save this book library" -> return VoiceCommand.AddThis
+            // #1909: normalise drops my / the / a / to / for, so "list my sources" is "list sources"
+            "what sources are on", "which sources are on", "what sources are switched on", "which sources are switched on",
+            "what sources do i have", "which sources do i have", "list sources", "read sources" -> return VoiceCommand.ReadSources
             // #1911: normalise drops a / my / the, so "take a note" is "take note" and "save my note" is "save note"
             "take note", "make note", "start note", "new note", "record note" -> return VoiceCommand.TakeNote
             "done", "stop note", "finish note", "save note", "end note", "stop recording" -> return VoiceCommand.StopNote
@@ -314,6 +319,18 @@ object VoiceDialogue {
         }
         return VoiceTurn.Say("You have ${names.size} ${if (names.size == 1) "book" else "books"}: $list.")
     }
+    /** #1909: the spoken answer to "what sources are on". */
+    fun sourcesTurn(names: List<String>): VoiceTurn {
+        if (names.isEmpty()) return VoiceTurn.Say("No sources are switched on.")
+        val shown = names.map { it.trim().take(MAX_TITLE_CHARS).trimEnd().ifEmpty { "an unnamed source" } }
+        val list = when {
+            shown.size == 1 -> shown[0]
+            shown.size == 2 -> "${shown[0]} and ${shown[1]}"
+            shown.size == 3 -> shown.dropLast(1).joinToString(", ") + " and " + shown.last()
+            else -> shown.take(3).joinToString(", ") + " and ${shown.size - 3} more"
+        }
+        return VoiceTurn.Say("${shown.size} ${if (shown.size == 1) "source is" else "sources are"} on: $list.")
+    }
 
     /** Slice 5: the spoken answer to "read my last note"; a question, so never confirmed. */
     fun noteTurn(note: VoiceNote?): VoiceTurn {
@@ -387,7 +404,7 @@ object VoiceDialogue {
         is VoiceCommand.AddToLibrary -> "Add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library. Say yes."
         VoiceCommand.AddThis -> error("AddThis is turned into AddToLibrary by hear")
         VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
-        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
     }
 
     /** The resume repeat-back, naming the book when its title is known so a stale record is caught before the yes. */
@@ -416,7 +433,7 @@ object VoiceDialogue {
         is VoiceCommand.AddToLibrary -> "Added ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
         VoiceCommand.AddThis -> ""
         VoiceCommand.ResumeLast -> "Continuing where you left off."
-        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
     }
 
     private fun fmt(s: Float): String = if (s == s.toInt().toFloat()) s.toInt().toString() else "%.2f".format(s).trimEnd('0')
