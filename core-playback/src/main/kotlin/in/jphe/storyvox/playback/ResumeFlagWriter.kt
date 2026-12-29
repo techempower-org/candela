@@ -3,6 +3,8 @@ package `in`.jphe.storyvox.playback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
@@ -19,7 +21,14 @@ internal class ResumeFlagWriter(
     init {
         scope.launch {
             for (playing in queue) {
-                try { write(playing) } catch (ce: CancellationException) { throw ce } catch (e: Exception) { /* best effort, as before */ }
+                try {
+                    write(playing)
+                } catch (ce: CancellationException) {
+                    // Only the scope's own cancel ends the queue; one raised inside a single write is that write's failure.
+                    currentCoroutineContext().ensureActive()
+                } catch (e: Exception) {
+                    // best effort, as before
+                }
             }
         }
     }
