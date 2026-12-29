@@ -2,6 +2,7 @@ package `in`.jphe.storyvox.feature.notes.record
 
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
@@ -41,6 +42,10 @@ class NoteRecording(
     private val recordingsDir: File,
     private val micGranted: () -> Boolean,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** Runs the time limit of a voice-held take; null means no limit (the Record screen's own takes never have one). */
+    private val scope: CoroutineScope? = null,
+    /** How long a voice-held take may run with no "done" before it is stopped and saved. */
+    private val capMs: Long = DEFAULT_CAP_MS,
 ) {
     @Volatile private var voiceFile: File? = null
     /** The take THIS side opened (not one it claimed from the screen): the only one a voice cancel may delete. */
@@ -51,6 +56,9 @@ class NoteRecording(
         val mine = voiceFile ?: return false
         return capture.isRecording && capture.currentOutput == mine
     }
+
+    /** The notice of a limit stop for the next voice pass (no limit yet). */
+    fun takeCapNotice(): SaveOutcome? = null
 
     /** True when a recording is under way afterwards (already one counts, and the voice side then holds it). */
     fun start(): Boolean {
@@ -143,6 +151,9 @@ class NoteRecording(
         return true
     }
 }
+
+/** How long a voice-held take may run with no "done" (10 minutes); a later setting replaces this value. */
+const val DEFAULT_CAP_MS: Long = 10 * 60 * 1000L
 
 /**
  * The [NoteStore] over the two real steps: the note row, then its transcription job. The row is the note: a job that
