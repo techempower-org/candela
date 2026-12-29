@@ -194,7 +194,7 @@ class PlayerVoiceHands @Inject constructor(
                 if (t != null) playback.startListening(t.fictionId, t.chapterId, t.charOffset, autoPlay = true) else ok = false
             }
             VoiceCommand.TakeNote, VoiceCommand.StopNote -> ok = false   // the loop takes these through its NoteRecorder, never here
-            VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary -> Unit   // answered, never performed
+            VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources -> Unit   // answered, never performed
         }
         return ok
     }
