@@ -277,4 +277,7 @@ internal suspend fun listenOnceFrom(
 }
 
 /** #1909: add the book, then say it worked only if its row is in the library (addToLibrary itself returns nothing, and updates no row when the book is unknown). */
-internal suspend fun addToLibraryChecked(id: String, add: suspend (String) -> Unit, isInLibrary: suspend (String) -> Boolean): Boolean = true
+internal suspend fun addToLibraryChecked(id: String, add: suspend (String) -> Unit, isInLibrary: suspend (String) -> Boolean): Boolean {
+    add(id)
+    return isInLibrary(id)
+}
