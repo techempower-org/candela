@@ -140,6 +140,19 @@ class NotesRecordViewModel @Inject constructor(
         _uiState.value = RecordUiState()
     }
 
+    /** The Close button: the user drops what the screen shows, a take the voice command holds included (Back keeps [cancel]). */
+    fun close() {
+        ticker?.cancel()
+        ticker = null
+        if (audioRecorder.isRecording) {
+            noteRecording.closeScreen()
+        } else {
+            audioRecorder.discard()
+            stopFgs()
+        }
+        _uiState.value = RecordUiState()
+    }
+
     /**
      * Stop capture and persist it as a PENDING note, then enqueue transcription
      * (Phase 2b) and emit [RecordEvent.Saved]. A too-short/failed take (no usable
