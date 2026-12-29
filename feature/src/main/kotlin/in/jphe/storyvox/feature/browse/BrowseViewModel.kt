@@ -884,7 +884,8 @@ internal class TaggedPaginator(val sourceId: String, val paginator: BrowsePagina
  * refresh has to act on this tagged paginator itself, not on the separately derived `paginator` value, which lags it
  * by one hop after a rebuild (#1871).
  */
-internal fun royalRoadPaginatorToRefresh(current: TaggedPaginator?): BrowsePaginator? = current?.paginator
+internal fun royalRoadPaginatorToRefresh(current: TaggedPaginator?): BrowsePaginator? =
+    current?.takeIf { it.sourceId == SourceIds.ROYAL_ROAD }?.paginator
 
 internal fun royalRoadSignInRefreshes(
     signedInAs: Flow<String?>,
