@@ -10,6 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import `in`.jphe.storyvox.feature.voice.MicWordsEars
 import `in`.jphe.storyvox.feature.voice.PlayerVoiceHands
+import `in`.jphe.storyvox.feature.voice.NoteRecorder
 import `in`.jphe.storyvox.feature.voice.VoiceLoop
 import `in`.jphe.storyvox.playback.VoiceWake
 import javax.inject.Inject
@@ -24,6 +25,7 @@ import kotlinx.coroutines.launch
 class VoiceCommandActivity : ComponentActivity() {
     @Inject lateinit var ears: MicWordsEars
     @Inject lateinit var hands: PlayerVoiceHands
+    @Inject lateinit var noteRecorder: NoteRecorder
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) runLoop() else finish()
@@ -50,6 +52,7 @@ class VoiceCommandActivity : ComponentActivity() {
                     hands,
                     onSourceError = { android.util.Log.w("VoiceLoop", "a search source failed: ${it::class.java.simpleName}") },
                     onActError = { android.util.Log.w("VoiceLoop", "a command failed: ${it::class.java.simpleName}") },
+                    noteRecorder = noteRecorder,
                 ).runOnce()
             } finally {
                 finish()

@@ -66,13 +66,21 @@ class VoiceNoteCommandsTest {
         assertTrue(s, s.endsWith(" That is the start of it.") && !s.contains("word200"))
     }
 
-    private class Hands(val found: List<VoiceNote> = emptyList(), val throwOnSearch: Boolean = false) : VoiceHands {
+    private class Hands(val found: List<VoiceNote> = emptyList(), val throwOnSearch: Boolean = false, val throwOnRecording: Throwable? = null, val speakOk: Boolean = true) : VoiceHands {
         val log = mutableListOf<String>()
         override suspend fun facts() = VoicePlayerFacts("Book", "Ch 1", true)
         override suspend fun perform(command: VoiceCommand): Boolean { log += "do:$command"; return true }
         override suspend fun pauseNarration(): Boolean { log += "pauseNarr"; return true }
         override suspend fun resumeNarration() { log += "resumeNarr" }
-        override suspend fun speak(text: String) { log += "say:$text" }
+        override suspend fun speak(text: String) {
+            if (throwOnRecording != null && text == VoiceDialogue.NOTE_RECORDING) throw throwOnRecording
+            log += "say:$text"
+        }
+        override suspend fun speakChecked(text: String): Boolean {
+            if (!speakOk && text == VoiceDialogue.NOTE_RECORDING) return false
+            speak(text)
+            return true
+        }
         override suspend fun searchNotes(query: String): List<VoiceNote> {
             log += "search:$query"
             if (throwOnSearch) throw IllegalStateException("db")
@@ -85,10 +93,11 @@ class VoiceNoteCommandsTest {
         override suspend fun listenOnce(): String? = heard.getOrNull(i++)
     }
 
-    private class Recorder(val startOk: Boolean = true, val stopOk: Boolean = true, val throwOnStart: Boolean = false) : NoteRecorder {
+    private class Recorder(val startOk: Boolean = true, val stopOk: Boolean = true, val throwOnStart: Boolean = false, val saveFails: Boolean = false) : NoteRecorder {
         val log = mutableListOf<String>()
         override suspend fun start(): Boolean { log += "start"; if (throwOnStart) throw IllegalStateException("mic"); return startOk }
-        override suspend fun stop(): Boolean { log += "stop"; return stopOk }
+        override suspend fun stop(): Boolean { log += "stop"; if (saveFails) throw NoteSaveFailedException(); return stopOk }
+        override suspend fun cancel() { log += "cancel" }
     }
 
     @Test fun `with the default recorder take a note says it could not and never says recording`() = runBlocking {
@@ -141,5 +150,39 @@ class VoiceNoteCommandsTest {
         VoiceLoop(Ears("search my notes for milk"), h, onActError = { errors += it }).runOnce()
         assertEquals(1, errors.size)
         assertEquals(listOf("pauseNarr", "search:milk", "say:${VoiceDialogue.FAILED}", "resumeNarr"), h.log)
+    }
+
+    @Test fun `a pass that cannot announce the recording cancels it and lets the book resume`() = runBlocking {
+        val h = Hands(throwOnRecording = IllegalStateException("tts"))
+        val r = Recorder()
+        val thrown = try { VoiceLoop(Ears("take a note"), h, noteRecorder = r).runOnce(); null } catch (e: IllegalStateException) { e }
+        assertTrue(thrown != null)
+        assertEquals(listOf("start", "cancel"), r.log)
+        assertEquals(listOf("pauseNarr", "resumeNarr"), h.log)
+    }
+
+    @Test fun `a pass cancelled while it announces the recording cancels it too`() = runBlocking {
+        val h = Hands(throwOnRecording = kotlinx.coroutines.CancellationException("destroyed"))
+        val r = Recorder()
+        val thrown = try { VoiceLoop(Ears("take a note"), h, noteRecorder = r).runOnce(); null } catch (e: kotlinx.coroutines.CancellationException) { e }
+        assertTrue(thrown != null)
+        assertEquals(listOf("start", "cancel"), r.log)
+        assertEquals(listOf("pauseNarr", "resumeNarr"), h.log)
+    }
+
+    @Test fun `a take that was closed but could not be saved says so, not that nothing was recording`() = runBlocking {
+        val h = Hands()
+        val errors = mutableListOf<Throwable>()
+        VoiceLoop(Ears("done"), h, onActError = { errors += it }, noteRecorder = Recorder(saveFails = true)).runOnce()
+        assertEquals(1, errors.size)
+        assertEquals(listOf("pauseNarr", "say:${VoiceDialogue.NOTE_SAVE_FAILED}", "resumeNarr"), h.log)
+    }
+
+    @Test fun `a recording whose announcement could not start is cancelled and the book resumes`() = runBlocking {
+        val h = Hands(speakOk = false)
+        val r = Recorder()
+        VoiceLoop(Ears("take a note"), h, noteRecorder = r).runOnce()
+        assertEquals(listOf("start", "cancel"), r.log)
+        assertEquals(listOf("pauseNarr", "resumeNarr"), h.log)
     }
 }

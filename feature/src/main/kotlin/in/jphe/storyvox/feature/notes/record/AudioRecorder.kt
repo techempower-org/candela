@@ -42,7 +42,7 @@ import kotlin.math.sqrt
 @Singleton
 class AudioRecorder @Inject constructor(
     @ApplicationContext private val context: Context,
-) {
+) : NoteCapture {
 
     private var recorder: MediaRecorder? = null
     private var output: File? = null
@@ -55,17 +55,18 @@ class AudioRecorder @Inject constructor(
     private var pausedNow = false
 
     /** True while a session is open (between [start] and [stop]/[discard]). */
-    val isRecording: Boolean get() = recorder != null
+    override val isRecording: Boolean get() = recorder != null
 
     /** True while a live session is paused. */
-    val isPaused: Boolean get() = pausedNow
+    override val isPaused: Boolean get() = pausedNow
 
     /**
      * Configure + begin capturing [outputFile], and grab transient focus (pausing
      * TTS). Returns true on success; on any failure the recorder is released and
      * false is returned so the caller can abort without a half-open recorder.
      */
-    fun start(outputFile: File): Boolean {
+    override fun start(outputFile: File): Boolean {
+        var pending: MediaRecorder? = null
         return try {
             val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(context)
@@ -73,6 +74,7 @@ class AudioRecorder @Inject constructor(
                 @Suppress("DEPRECATION")
                 MediaRecorder()
             }
+            pending = mr
             mr.setAudioSource(MediaRecorder.AudioSource.MIC)
             mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             mr.setAudioChannels(1) // mono — speech; halves size, P2b downmixes anyway
@@ -92,6 +94,8 @@ class AudioRecorder @Inject constructor(
             true
         } catch (e: Exception) {
             Log.w(TAG, "start failed for ${outputFile.name}: ${e.message}", e)
+            // the recorder allocated above is not in [recorder] yet when prepare() or start() throws: release it here
+            runCatching { pending?.release() }
             runCatching { recorder?.release() }
             recorder = null
             output = null
@@ -106,14 +110,14 @@ class AudioRecorder @Inject constructor(
      * on stop the VM derives the note id from this file's name rather than a
      * VM-local field that a rotation would have wiped.
      */
-    val currentOutput: File? get() = output
+    override val currentOutput: File? get() = output
 
     /** Peak amplitude since the previous read (0..32767), or 0 if not recording. */
-    val maxAmplitude: Int
+    override val maxAmplitude: Int
         get() = runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0)
 
     /** Elapsed capture time in millis, excluding paused spans. 0 when idle. */
-    fun elapsedMs(): Long {
+    override fun elapsedMs(): Long {
         if (recorder == null) return 0L
         return computeElapsedMs(
             startRealtime = startRealtime,
@@ -124,7 +128,7 @@ class AudioRecorder @Inject constructor(
         )
     }
 
-    fun pause() {
+    override fun pause() {
         if (recorder == null || pausedNow) return
         runCatching { recorder?.pause() }
             .onSuccess {
@@ -134,7 +138,7 @@ class AudioRecorder @Inject constructor(
             .onFailure { Log.w(TAG, "pause ignored: ${it.message}") }
     }
 
-    fun resume() {
+    override fun resume() {
         if (recorder == null || !pausedNow) return
         runCatching { recorder?.resume() }
             .onSuccess {
@@ -150,7 +154,7 @@ class AudioRecorder @Inject constructor(
      * too-short take), in which case the partial file is deleted so it can't leak
      * as an orphan or masquerade as valid audio.
      */
-    fun stop(): Long {
+    override fun stop(): Long {
         val mr = recorder ?: return -1L
         val file = output
         val duration = elapsedMs()
@@ -175,7 +179,7 @@ class AudioRecorder @Inject constructor(
     }
 
     /** Abort the take and delete any bytes written — used on cancel / VM clear. */
-    fun discard() {
+    override fun discard() {
         val file = output
         recorder?.let { mr ->
             runCatching { mr.stop() }
