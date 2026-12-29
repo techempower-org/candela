@@ -238,6 +238,12 @@ object VoiceCommandParser {
             "que se reproduce", "que suena", "que es esto", "que estoy escuchando" -> return VoiceCommand.NowPlaying
             "ayuda", "que puedo decir" -> return VoiceCommand.Help
             "donde lo deje", "continua donde lo deje", "sigue donde lo deje", "reanuda donde lo deje" -> return VoiceCommand.ResumeLast
+            // #1909: normalise drops el / la / mi / por favor, so "agrega esto a mi biblioteca" is "agrega esto a biblioteca"
+            "agrega esto a biblioteca", "anade esto a biblioteca", "agrega este libro a biblioteca", "anade este libro a biblioteca",
+            "guarda esto en biblioteca", "guarda este libro en biblioteca", "agregalo a biblioteca", "anadelo a biblioteca" -> return VoiceCommand.AddThis
+            "que hay en biblioteca", "que tengo en biblioteca", "que libros tengo", "lee biblioteca", "lista biblioteca" -> return VoiceCommand.ReadLibrary
+            "que fuentes estan activas", "que fuentes estan activadas", "que fuentes estan encendidas", "que fuentes tengo",
+            "que fuentes hay", "lista mis fuentes", "lee mis fuentes" -> return VoiceCommand.ReadSources
         }
         Regex("^(?:adelanta|avanza) (.+?)(?: segundos?)?$").matchEntire(t)?.let { m -> esNumber(m.groupValues[1])?.let { return VoiceCommand.Seek(it) } }
         Regex("^(?:retrocede|rebobina|atrasa)(?: (.+?))?(?: segundos?)?$").matchEntire(t)?.let { m ->
