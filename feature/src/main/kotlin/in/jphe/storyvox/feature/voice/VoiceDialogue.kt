@@ -38,6 +38,10 @@ sealed interface VoiceCommand {
     data object PlayFeed : VoiceCommand
     /** #1908: continue the last-played book where it was left (a book that is not loaded). */
     data object ResumeLast : VoiceCommand
+    /** #1909: "add this to my library", as heard; [VoiceDialogue.hear] turns it into [AddToLibrary] for the book playing. */
+    data object AddThis : VoiceCommand
+    /** #1909: put this book in the library. */
+    data class AddToLibrary(val fictionId: String, val title: String) : VoiceCommand
     /** Slice 3: play a library book picked by title. */
     data class PlayTitle(val fictionId: String, val title: String) : VoiceCommand
 }
@@ -82,6 +86,8 @@ data class VoicePlayerFacts(
     val chapterTitle: String? = null,
     val isPlaying: Boolean = false,
     val speed: Float = 1f,
+    /** The loaded book's id, or null when none is loaded. */
+    val fictionId: String? = null,
 )
 
 /** The loop's answer to one utterance. */
@@ -139,6 +145,9 @@ object VoiceCommandParser {
             // #1909: normalise drops my / the / a / for / to and turns the apostrophe into a gap: "what's in my library" is "what s in library"
             "what s in library", "whats in library", "what is in library", "read library", "list library",
             "what books do i have", "which books do i have" -> return VoiceCommand.ReadLibrary
+            // #1909: normalise drops a / my / the / to, so "add this to my library" is "add this library"
+            "add library", "add this library", "add this book library", "add it library",
+            "save library", "save this library", "save this book library" -> return VoiceCommand.AddThis
             // #1911: normalise drops a / my / the, so "take a note" is "take note" and "save my note" is "save note"
             "take note", "make note", "start note", "new note", "record note" -> return VoiceCommand.TakeNote
             "done", "stop note", "finish note", "save note", "end note", "stop recording" -> return VoiceCommand.StopNote
@@ -245,6 +254,7 @@ object VoiceDialogue {
     const val DIDNT_UNDERSTAND = "Sorry, I did not catch that. Say help to hear what you can say."
     const val CANCELLED = "Okay, cancelled."
     const val FAILED = "Sorry, that did not work."
+    const val NOTHING_TO_ADD = "Nothing is playing to add."
     /** The speech model is not on the phone, so nothing could be heard (JP's 1.17.3 test, 12-12: "it didn't hear anything"). */
     const val NO_MODEL = "I can't hear you yet: my speech model is not on this phone. I'm downloading it now, and I'll say when it's ready."
     const val MODEL_READY = "I can hear you now. To ask me something, tap the Talk to Candela tile, or double-press while nothing is playing."
@@ -259,6 +269,11 @@ object VoiceDialogue {
         return when (cmd) {
             VoiceCommand.NowPlaying -> VoiceTurn.Say(nowPlaying(facts))
             VoiceCommand.Help -> VoiceTurn.Say(HELP)
+            VoiceCommand.AddThis -> {
+                val id = facts.fictionId?.trim().orEmpty()
+                if (id.isEmpty()) VoiceTurn.Say(NOTHING_TO_ADD)
+                else VoiceCommand.AddToLibrary(id, facts.fictionTitle?.takeIf { it.isNotBlank() } ?: "this book").let { VoiceTurn.Confirm(repeatBack(it), it) }
+            }
             VoiceCommand.TakeNote, VoiceCommand.StopNote -> VoiceTurn.Say(NOTE_VIA_LOOP_ONLY)
             else -> VoiceTurn.Confirm(repeatBack(cmd), cmd)
         }
@@ -268,6 +283,7 @@ object VoiceDialogue {
     fun failed(c: VoiceCommand): String = when (c) {
         VoiceCommand.PlayFeed -> "Your feed is empty."
         is VoiceCommand.PlayTitle -> "Sorry, I could not play ${c.title}."
+        is VoiceCommand.AddToLibrary -> "I could not add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
         VoiceCommand.ResumeLast -> "I could not find anything to continue."
         else -> FAILED
     }
@@ -363,6 +379,8 @@ object VoiceDialogue {
         VoiceCommand.StopBriefing -> "Stop the briefing. Say yes."
         VoiceCommand.PlayFeed -> "Play your feed. Say yes."
         is VoiceCommand.PlayTitle -> "Play ${c.title}. Say yes."
+        is VoiceCommand.AddToLibrary -> "Add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library. Say yes."
+        VoiceCommand.AddThis -> error("AddThis is turned into AddToLibrary by hear")
         VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
     }
@@ -390,6 +408,8 @@ object VoiceDialogue {
         VoiceCommand.StopBriefing -> "Briefing stopped."
         VoiceCommand.PlayFeed -> "Playing your feed."
         is VoiceCommand.PlayTitle -> "Playing ${c.title}."
+        is VoiceCommand.AddToLibrary -> "Added ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
+        VoiceCommand.AddThis -> ""
         VoiceCommand.ResumeLast -> "Continuing where you left off."
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
     }
