@@ -51,6 +51,25 @@ class VoiceAddToLibraryTest {
         assertEquals("I could not add Mother of Learning to your library.", VoiceDialogue.failed(c))
     }
 
+    @Test fun `the failure line caps a long title like the confirm and done lines`() {
+        val c = VoiceCommand.AddToLibrary("f1", "x".repeat(200))
+        assertEquals("I could not add ${"x".repeat(VoiceDialogue.MAX_TITLE_CHARS)} to your library.", VoiceDialogue.failed(c))
+    }
+
+    @Test fun `an add is a success only when the row is in the library afterwards`() = runBlocking {
+        val calls = mutableListOf<String>()
+        assertTrue(addToLibraryChecked("f1", { calls += "add:$it" }, { calls += "check:$it"; true }))
+        assertEquals(listOf("add:f1", "check:f1"), calls)
+        assertEquals(false, addToLibraryChecked("f1", { }, { false }))
+    }
+
+    @Test fun `an add that throws is not swallowed and the row is not checked`() = runBlocking {
+        var checked = false
+        val thrown = try { addToLibraryChecked("f1", { throw IllegalStateException("db") }, { checked = true; true }); null } catch (e: IllegalStateException) { e }
+        assertTrue(thrown != null)
+        assertEquals(false, checked)
+    }
+
     private class Hands(val facts: VoicePlayerFacts, val performOk: Boolean = true) : VoiceHands {
         val log = mutableListOf<String>()
         override suspend fun facts() = facts

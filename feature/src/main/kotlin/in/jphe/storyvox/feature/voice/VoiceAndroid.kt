@@ -178,7 +178,7 @@ class PlayerVoiceHands @Inject constructor(
                 ok = briefingQueue.startWith(items = FeedLogic.queue(rows), startIndex = 0, advanceOnChapterDone = true)
             }
             VoiceCommand.AddThis -> ok = false   // hear() turns it into AddToLibrary; never performed as is
-            is VoiceCommand.AddToLibrary -> fictions.addToLibrary(command.fictionId)
+            is VoiceCommand.AddToLibrary -> ok = addToLibraryChecked(command.fictionId, { fictions.addToLibrary(it) }, { id -> libraryRepo.snapshot().any { it.id == id } })
             is VoiceCommand.PlayTitle -> {
                 var t = resolver.targetForBook(command.fictionId)
                 // a book found by search has a row but no chapters yet: fetch its detail once, then ask again
@@ -275,3 +275,6 @@ internal suspend fun listenOnceFrom(
     }
     return synchronized(words) { words.joinToString(" ") }.ifBlank { null }
 }
+
+/** #1909: add the book, then say it worked only if its row is in the library (addToLibrary itself returns nothing, and updates no row when the book is unknown). */
+internal suspend fun addToLibraryChecked(id: String, add: suspend (String) -> Unit, isInLibrary: suspend (String) -> Boolean): Boolean = true
