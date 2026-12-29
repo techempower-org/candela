@@ -7,6 +7,7 @@ import `in`.jphe.storyvox.playback.PlaybackController
 import `in`.jphe.storyvox.playback.PlaybackUiEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -227,7 +228,8 @@ class BriefingQueueController(
         // long intro would be spoken under it. Pause the narration first, as the voice loop does before it speaks.
         try { controller.pause() } catch (e: Exception) { onProblem("#1847 pause before the intro failed: ${e.javaClass.simpleName}") }
         coroutineScope {
-            val prefetch = launch {
+            // UNDISPATCHED: the download is queued before the intro starts, not after it.
+            val prefetch = launch(start = CoroutineStart.UNDISPATCHED) {
                 try { itemPlayer.prefetch(item.fictionId, item.chapterId) }
                 catch (ce: CancellationException) { throw ce }
                 catch (e: Exception) { onProblem("#1847 prefetch of ${item.chapterId} failed: ${e.javaClass.simpleName}") }
