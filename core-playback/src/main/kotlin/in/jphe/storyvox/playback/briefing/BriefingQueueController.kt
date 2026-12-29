@@ -5,14 +5,20 @@ import `in`.jphe.storyvox.data.briefing.BriefingConfig
 import `in`.jphe.storyvox.data.briefing.BriefingItem
 import `in`.jphe.storyvox.playback.PlaybackController
 import `in`.jphe.storyvox.playback.PlaybackUiEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
@@ -47,6 +53,8 @@ class BriefingQueueController(
     private val sessionStore: BriefingSessionStore = BriefingSessionStore.None,
     private val clock: () -> Long = System::currentTimeMillis,
     private val itemPlayer: BriefingItemPlayer = BriefingItemPlayer { f, c -> controller.play(f, c) },
+    private val intros: BriefingIntros = BriefingIntros.None,
+    private val onProblem: (String) -> Unit = {},
 ) {
     /**
      * Hilt entry point. The real app gets a long-lived Default-dispatcher scope
@@ -60,12 +68,15 @@ class BriefingQueueController(
         builder: BriefingBuilder,
         sessionStore: BriefingSettingsStore,
         itemPlayer: BriefingItemPlayer,
+        intros: BriefingIntros,
     ) : this(
         controller,
         builder,
         CoroutineScope(SupervisorJob() + Dispatchers.Default),
         sessionStore,
         itemPlayer = itemPlayer,
+        intros = intros,
+        onProblem = { android.util.Log.w("BriefingQueue", it) },
     ) {
         scope.launch { restore() }
     }
@@ -80,6 +91,12 @@ class BriefingQueueController(
 
     /** The advance trigger of the active briefing, kept so it can be saved and restored. */
     private var advanceOnChapterDone: Boolean = false
+
+    /** Bumped by [stop]: an intro that finishes after a stop belongs to a briefing that is gone. */
+    private var generation: Int = 0
+
+    /** True while an intro is being spoken, so [stop] only silences speech this controller started. */
+    @Volatile private var introToken: Any? = null
 
     /** Serializes store writes; each write saves the state current when it runs. */
     private val persistLock = Mutex()
@@ -179,6 +196,9 @@ class BriefingQueueController(
 
     /** Stop the briefing and detach the advance listener. Does not stop the player. */
     fun stop() {
+        generation++
+        if (introToken != null) runCatching { intros.cancelSpeech() }
+        introToken = null
         listenerJob?.cancel()
         listenerJob = null
         _session.value = null
@@ -201,11 +221,54 @@ class BriefingQueueController(
 
     /** Start the current item through [itemPlayer] (#1810: never a bare play()). */
     private suspend fun playCurrent() {
-        val item = _session.value?.current ?: return
+        val session = _session.value ?: return
+        val item = session.current ?: return
+        val gen = generation
+        // The engine advances into the chapter after a finished one by itself (EnginePlayer.handleChapterDone), and a
+        // long intro would be spoken under it. Pause the narration first, as the voice loop does before it speaks.
+        try { controller.pause() } catch (e: Exception) { onProblem("#1847 pause before the intro failed: ${e.javaClass.simpleName}") }
+        coroutineScope {
+            // UNDISPATCHED: the download is queued before the intro starts, not after it.
+            val prefetch = launch(start = CoroutineStart.UNDISPATCHED) {
+                try { itemPlayer.prefetch(item.fictionId, item.chapterId) }
+                catch (ce: CancellationException) { throw ce }
+                catch (e: Exception) { onProblem("#1847 prefetch of ${item.chapterId} failed: ${e.javaClass.simpleName}") }
+            }
+            speakIntro(item, session.index, session.items.size)
+            // The download is only a head start (playItem queues it too): never wait for it past the intro.
+            prefetch.cancel()
+        }
+        // Stopped (or restarted) while the intro was speaking: that item is no longer wanted.
+        if (gen != generation || _session.value == null) return
+        // The engine may have started the next chapter itself between the first pause and now (a body already stored
+        // locally): pause once more so nothing plays on its own, then the item's own play follows.
+        try { controller.pause() } catch (e: Exception) { onProblem("#1847 pause before the item failed: ${e.javaClass.simpleName}") }
         itemPlayer.playItem(item.fictionId, item.chapterId)
     }
 
+    /** #1847: the intro before [item]; a failure, an overrun or a skip never holds the item back (#1810). */
+    private suspend fun speakIntro(item: BriefingItem, index: Int, total: Int) {
+        val mine = Any()
+        introToken = mine
+        try {
+            val done = withTimeoutOrNull(INTRO_TIMEOUT_MS) { intros.speakBefore(item, index, total) }
+            if (done == null) onProblem("#1847 intro before ${item.chapterId} timed out; playing without it")
+        } catch (ce: CancellationException) {
+            // Our own caller cancelled: stop. Only the intro's cancel: it is no intro.
+            currentCoroutineContext().ensureActive()
+            onProblem("#1847 intro before ${item.chapterId} was cancelled; playing without it")
+        } catch (e: Exception) {
+            onProblem("#1847 intro before ${item.chapterId} failed: ${e.javaClass.simpleName}")
+        } finally {
+            // Only this intro's own mark: a stop plus a new briefing may have set another since.
+            if (introToken === mine) introToken = null
+        }
+    }
+
     internal companion object {
+        /** #1847 — the longest an intro may hold an item back before it plays without it. */
+        const val INTRO_TIMEOUT_MS: Long = 20_000L
+
         /** A briefing interrupted this long ago is no longer worth resuming. */
         const val STALE_AFTER_MS: Long = 12L * 60 * 60 * 1000
 

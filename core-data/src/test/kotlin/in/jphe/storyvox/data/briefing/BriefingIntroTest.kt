@@ -24,6 +24,14 @@ class BriefingIntroTest {
         briefingIntroFor(item(source, title), index, total, labels::get, en)
 
     @Test
+    fun `a very long title is cut at 80 characters`() =
+        assertEquals("From Hacker News: ${"x".repeat(80)}.", intro("hackernews", "x".repeat(200), 0, 1))
+
+    @Test
+    fun `an 80-character title is spoken whole`() =
+        assertEquals("From Hacker News: ${"y".repeat(80)}.", intro("hackernews", "y".repeat(80), 0, 1))
+
+    @Test
     fun `the first item says From`() =
         assertEquals("From Hacker News: Show HN: a thing.", intro("hackernews", "Show HN: a thing", 0, 3))
 

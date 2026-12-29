@@ -17,6 +17,9 @@ import kotlinx.coroutines.withContext
  */
 fun interface BriefingItemPlayer {
     suspend fun playItem(fictionId: String, chapterId: String)
+
+    /** #1847 — start getting the chapter ready while an intro is spoken (default: nothing to prepare). */
+    suspend fun prefetch(fictionId: String, chapterId: String) {}
 }
 
 /**
@@ -46,6 +49,10 @@ class PreparingBriefingItemPlayer(
      */
     private val playContext: CoroutineContext = EmptyCoroutineContext,
 ) : BriefingItemPlayer {
+    override suspend fun prefetch(fictionId: String, chapterId: String) {
+        queueDownload(fictionId, chapterId)
+    }
+
     override suspend fun playItem(fictionId: String, chapterId: String) {
         if (PendingUtteranceGate.needsServiceStart(isEngineBound())) {
             runCatching { startService() }
