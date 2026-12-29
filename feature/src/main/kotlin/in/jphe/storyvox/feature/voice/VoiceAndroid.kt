@@ -179,6 +179,7 @@ class PlayerVoiceHands @Inject constructor(
                 val t = try { resolver.mostRecent() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { null }
                 if (t != null) playback.startListening(t.fictionId, t.chapterId, t.charOffset, autoPlay = true) else ok = false
             }
+            VoiceCommand.TakeNote, VoiceCommand.StopNote -> ok = false   // the loop takes these through its NoteRecorder, never here
             VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> Unit   // answered, never performed
         }
         return ok

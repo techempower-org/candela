@@ -28,6 +28,10 @@ sealed interface VoiceCommand {
     data object Help : VoiceCommand
     /** Slice 5: read the newest note aloud. */
     data object ReadLastNote : VoiceCommand
+    /** #1911: start recording a note. Handled by the loop through a [NoteRecorder], never confirmed. */
+    data object TakeNote : VoiceCommand
+    /** #1911: stop and save the note being recorded. */
+    data object StopNote : VoiceCommand
     /** Slice 4: play the For-you feed from its top. */
     data object PlayFeed : VoiceCommand
     /** #1908: continue the last-played book where it was left (a book that is not loaded). */
@@ -155,6 +159,9 @@ object VoiceCommandParser {
         return Regex("^(?:play|read|listen) (.+)$").matchEntire(normalise(raw))?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }
     }
 
+    /** #1911: the words of "search my notes for <words>", else null. */
+    fun noteQuery(raw: String?): String? = null
+
     fun isYes(raw: String, lang: VoiceLanguage): Boolean =
         if (lang == VoiceLanguage.English) isYes(raw) else normaliseEs(raw) in ES_YES
     fun isNo(raw: String, lang: VoiceLanguage): Boolean =
@@ -281,6 +288,16 @@ object VoiceDialogue {
         return VoiceTurn.Say(lead + text.substring(0, cut).trimEnd(' ', ',', ';', ':', '.', '-') + ". That is the start of it.")
     }
 
+    const val NOTE_RECORDING = ""
+    const val NOTE_NOT_STARTED = ""
+    const val NOTE_SAVED = ""
+    const val NOTE_NONE_ACTIVE = ""
+    const val NOTE_VIA_LOOP_ONLY = ""
+    fun noFacts() = VoicePlayerFacts()
+
+    /** #1911: the one-sentence answer to a note search. */
+    fun noteSearchAnswer(query: String, notes: List<VoiceNote>): String = ""
+
     /** The answer to a repeat-back. */
     fun confirm(heard: String?, pending: VoiceCommand): VoiceTurn = when {
         heard != null && VoiceCommandParser.isYes(heard) -> VoiceTurn.Do(pending, done(pending))
@@ -309,7 +326,7 @@ object VoiceDialogue {
         VoiceCommand.PlayFeed -> "Play your feed. Say yes."
         is VoiceCommand.PlayTitle -> "Play ${c.title}. Say yes."
         VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
-        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> error("a question is never confirmed")
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
     }
 
     /** The resume repeat-back, naming the book when its title is known so a stale record is caught before the yes. */
@@ -336,7 +353,7 @@ object VoiceDialogue {
         VoiceCommand.PlayFeed -> "Playing your feed."
         is VoiceCommand.PlayTitle -> "Playing ${c.title}."
         VoiceCommand.ResumeLast -> "Continuing where you left off."
-        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> ""
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
     }
 
     private fun fmt(s: Float): String = if (s == s.toInt().toFloat()) s.toInt().toString() else "%.2f".format(s).trimEnd('0')

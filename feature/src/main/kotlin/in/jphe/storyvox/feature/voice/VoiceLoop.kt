@@ -36,6 +36,8 @@ interface VoiceHands {
     suspend fun speak(text: String)
     /** The newest note, or null when there are none. */
     suspend fun lastNote(): VoiceNote? = null
+    /** Notes whose title, body or transcript contains [query], newest first; none by default. */
+    suspend fun searchNotes(query: String): List<VoiceNote> = emptyList()
     /** Library books that might match a spoken title; none by default. */
     suspend fun findBooks(query: String): List<VoiceBook> = emptyList()
     /** Results for a title that is not in the library, from the sources the user has switched on; none by default. */
@@ -60,6 +62,8 @@ class VoiceLoop(
     private val onSourceError: (Throwable) -> Unit = {},
     /** Told of every Exception a command's [VoiceHands.perform] threw (the pass then says the command failed); never a cancel. */
     private val onActError: (Throwable) -> Unit = {},
+    /** Records a note on "take a note" (#1911). The default records nothing and says so. */
+    private val noteRecorder: NoteRecorder = NoteRecorder.None,
 ) {
     /** A preparation that throws is a failed one, said as such; a cancel stays a cancel. */
     private suspend fun quietly(step: suspend () -> Boolean): Boolean = try {
