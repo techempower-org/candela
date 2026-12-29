@@ -480,6 +480,35 @@ class NoteRecordingTest {
         assertEquals(SaveOutcome.Saved, outcome)
     }
 
+    @Test fun `cancelling a voice take reports that a claimed screen take goes on recording`() {
+        val capture = FakeCapture()
+        val r = rec(capture = capture)
+        capture.startFromScreen(File("/rec/screen.m4a"))
+        assertTrue(r.start())
+        assertTrue(r.cancelVoiceTake())
+        assertTrue(capture.isRecording)
+    }
+
+    @Test fun `cancelling a take voice started drops it and reports nothing still recording`() {
+        val capture = FakeCapture()
+        val r = rec(capture = capture)
+        assertTrue(r.start())
+        assertFalse(r.cancelVoiceTake())
+        assertFalse(capture.isRecording)
+    }
+
+    @Test fun `cancelling with nothing recording reports nothing`() {
+        assertFalse(rec().cancelVoiceTake())
+    }
+
+    @Test fun `the voice recorder passes the still-recording answer on`() = runBlocking {
+        val capture = FakeCapture()
+        val r = rec(capture = capture)
+        capture.startFromScreen(File("/rec/screen.m4a"))
+        r.start()
+        assertTrue(AudioNoteRecorder(r).cancel())
+    }
+
     @Test fun `a screen take the voice side claimed gets the limit`() = runTest {
         val capture = FakeCapture()
         val store = FakeStore()

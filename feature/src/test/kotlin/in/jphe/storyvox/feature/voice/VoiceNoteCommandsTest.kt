@@ -93,11 +93,11 @@ class VoiceNoteCommandsTest {
         override suspend fun listenOnce(): String? = heard.getOrNull(i++)
     }
 
-    private class Recorder(val startOk: Boolean = true, val stopOk: Boolean = true, val throwOnStart: Boolean = false, val saveFails: Boolean = false, var notice: NoteCapNotice? = null) : NoteRecorder {
+    private class Recorder(val startOk: Boolean = true, val stopOk: Boolean = true, val throwOnStart: Boolean = false, val saveFails: Boolean = false, var notice: NoteCapNotice? = null, val stillRecordingAfterCancel: Boolean = false) : NoteRecorder {
         val log = mutableListOf<String>()
         override suspend fun start(): Boolean { log += "start"; if (throwOnStart) throw IllegalStateException("mic"); return startOk }
         override suspend fun stop(): Boolean { log += "stop"; if (saveFails) throw NoteSaveFailedException(); return stopOk }
-        override suspend fun cancel() { log += "cancel" }
+        override suspend fun cancel(): Boolean { log += "cancel"; return stillRecordingAfterCancel }
         override suspend fun capNotice(): NoteCapNotice? = notice.also { notice = null }
     }
 
@@ -185,6 +185,29 @@ class VoiceNoteCommandsTest {
         VoiceLoop(Ears("take a note"), h, noteRecorder = r).runOnce()
         assertEquals(listOf("start", "cancel"), r.log)
         assertEquals(listOf("pauseNarr", "resumeNarr"), h.log)
+    }
+
+    @Test fun `an announcement that could not start leaves the book paused over a screen take that goes on recording, and says so`() = runBlocking {
+        val h = Hands(speakOk = false)
+        val r = Recorder(stillRecordingAfterCancel = true)
+        val errors = mutableListOf<Throwable>()
+        VoiceLoop(Ears("take a note"), h, onActError = { errors += it }, noteRecorder = r).runOnce()
+        assertEquals(listOf("start", "cancel"), r.log)
+        assertEquals(listOf("pauseNarr"), h.log)
+        assertEquals(1, errors.size)
+        assertTrue(errors[0] is NoteTakeLeftRecordingException)
+    }
+
+    @Test fun `an announcement that throws leaves the book paused over a screen take that goes on recording, and says so`() = runBlocking {
+        val h = Hands(throwOnRecording = IllegalStateException("tts"))
+        val r = Recorder(stillRecordingAfterCancel = true)
+        val errors = mutableListOf<Throwable>()
+        val thrown = try { VoiceLoop(Ears("take a note"), h, onActError = { errors += it }, noteRecorder = r).runOnce(); null } catch (e: IllegalStateException) { e }
+        assertTrue(thrown != null)
+        assertEquals(listOf("start", "cancel"), r.log)
+        assertEquals(listOf("pauseNarr"), h.log)
+        assertEquals(1, errors.size)
+        assertTrue(errors[0] is NoteTakeLeftRecordingException)
     }
 
     @Test fun `a note that stopped at its time limit is said before listening, once`() = runBlocking {
