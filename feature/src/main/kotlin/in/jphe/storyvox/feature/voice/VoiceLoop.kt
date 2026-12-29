@@ -38,6 +38,8 @@ interface VoiceHands {
     suspend fun speakChecked(text: String): Boolean { speak(text); return true }
     /** The newest note, or null when there are none. */
     suspend fun lastNote(): VoiceNote? = null
+    /** The books in the library (not the follows), in the library's own order; none by default. */
+    suspend fun libraryBooks(): List<VoiceBook> = emptyList()
     /** Notes whose title, body or transcript contains [query], newest first; none by default. */
     suspend fun searchNotes(query: String): List<VoiceNote> = emptyList()
     /** Library books that might match a spoken title; none by default. */
@@ -206,6 +208,12 @@ class VoiceLoop(
                     is VoiceTurn.Say -> hands.speak(answer.text)
                     is VoiceTurn.Confirm -> error("a confirmation is never confirmed again")
                 }
+                return
+            }
+            if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadLibrary) {
+                // a question about the library: answered from it, no yes (#1909)
+                val library = try { hands.libraryBooks() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
+                hands.speak(if (library == null) VoiceDialogue.FAILED else (VoiceDialogue.libraryTurn(library) as VoiceTurn.Say).text)
                 return
             }
             val first = if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadLastNote) VoiceDialogue.noteTurn(hands.lastNote())

@@ -126,6 +126,9 @@ class PlayerVoiceHands @Inject constructor(
         return VoiceTitleSearch.search(query, sources, sourceDispatcher = Dispatchers.IO)
     }
 
+    /** The library only (the follows are not read here); a failed read throws and the loop says so. */
+    override suspend fun libraryBooks(): List<VoiceBook> = libraryRepo.snapshot().map { VoiceBook(it.id, it.title) }
+
     /** The newest note (the list is ordered by updatedAt, newest first); its words are the body, else the transcript. */
     override suspend fun lastNote(): VoiceNote? {
         val n = runCatching { notes.observeAll().first().firstOrNull() }.getOrNull() ?: return null
@@ -191,7 +194,7 @@ class PlayerVoiceHands @Inject constructor(
                 if (t != null) playback.startListening(t.fictionId, t.chapterId, t.charOffset, autoPlay = true) else ok = false
             }
             VoiceCommand.TakeNote, VoiceCommand.StopNote -> ok = false   // the loop takes these through its NoteRecorder, never here
-            VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> Unit   // answered, never performed
+            VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary -> Unit   // answered, never performed
         }
         return ok
     }

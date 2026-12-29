@@ -28,6 +28,8 @@ sealed interface VoiceCommand {
     data object Help : VoiceCommand
     /** Slice 5: read the newest note aloud. */
     data object ReadLastNote : VoiceCommand
+    /** #1909: read the library's titles aloud (a question, never confirmed). */
+    data object ReadLibrary : VoiceCommand
     /** #1911: start recording a note. Handled by the loop through a [NoteRecorder], never confirmed. */
     data object TakeNote : VoiceCommand
     /** #1911: stop and save the note being recorded. */
@@ -140,6 +142,9 @@ object VoiceCommandParser {
             "cancel sleep", "cancel timer", "no sleep timer", "stop sleep timer" -> return VoiceCommand.CancelSleep
             "help", "what can i say" -> return VoiceCommand.Help
             "read last note", "read latest note", "play last note", "play latest note" -> return VoiceCommand.ReadLastNote
+            // #1909: normalise drops my / the / a / for / to and turns the apostrophe into a gap: "what's in my library" is "what s in library"
+            "what s in library", "whats in library", "what is in library", "read library", "list library",
+            "what books do i have", "which books do i have" -> return VoiceCommand.ReadLibrary
             // #1909: normalise drops a / my / the / to, so "add this to my library" is "add this library"
             "add library", "add this library", "add this book library", "add it library",
             "save library", "save this library", "save this book library" -> return VoiceCommand.AddThis
@@ -297,6 +302,19 @@ object VoiceDialogue {
 
     private const val NOTE_MAX_CHARS = 400
 
+    /** #1909: the spoken answer to "what is in my library". */
+    fun libraryTurn(books: List<VoiceBook>): VoiceTurn {
+        if (books.isEmpty()) return VoiceTurn.Say("Your library is empty.")
+        val names = books.map { it.title.trim().take(MAX_TITLE_CHARS).trimEnd().ifEmpty { "an untitled book" } }
+        val list = when {
+            names.size == 1 -> names[0]
+            names.size == 2 -> "${names[0]} and ${names[1]}"
+            names.size == 3 -> names.dropLast(1).joinToString(", ") + " and " + names.last()
+            else -> names.take(3).joinToString(", ") + " and ${names.size - 3} more"
+        }
+        return VoiceTurn.Say("You have ${names.size} ${if (names.size == 1) "book" else "books"}: $list.")
+    }
+
     /** Slice 5: the spoken answer to "read my last note"; a question, so never confirmed. */
     fun noteTurn(note: VoiceNote?): VoiceTurn {
         if (note == null) return VoiceTurn.Say("You have no notes yet.")
@@ -369,7 +387,7 @@ object VoiceDialogue {
         is VoiceCommand.AddToLibrary -> "Add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library. Say yes."
         VoiceCommand.AddThis -> error("AddThis is turned into AddToLibrary by hear")
         VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
-        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
     }
 
     /** The resume repeat-back, naming the book when its title is known so a stale record is caught before the yes. */
@@ -398,7 +416,7 @@ object VoiceDialogue {
         is VoiceCommand.AddToLibrary -> "Added ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
         VoiceCommand.AddThis -> ""
         VoiceCommand.ResumeLast -> "Continuing where you left off."
-        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
     }
 
     private fun fmt(s: Float): String = if (s == s.toInt().toFloat()) s.toInt().toString() else "%.2f".format(s).trimEnd('0')
