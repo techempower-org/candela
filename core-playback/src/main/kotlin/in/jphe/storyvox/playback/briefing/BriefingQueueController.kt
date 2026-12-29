@@ -95,7 +95,7 @@ class BriefingQueueController(
     private var generation: Int = 0
 
     /** True while an intro is being spoken, so [stop] only silences speech this controller started. */
-    @Volatile private var introInFlight: Boolean = false
+    @Volatile private var introToken: Any? = null
 
     /** Serializes store writes; each write saves the state current when it runs. */
     private val persistLock = Mutex()
@@ -196,7 +196,8 @@ class BriefingQueueController(
     /** Stop the briefing and detach the advance listener. Does not stop the player. */
     fun stop() {
         generation++
-        if (introInFlight) runCatching { intros.cancelSpeech() }
+        if (introToken != null) runCatching { intros.cancelSpeech() }
+        introToken = null
         listenerJob?.cancel()
         listenerJob = null
         _session.value = null
@@ -226,21 +227,27 @@ class BriefingQueueController(
         // long intro would be spoken under it. Pause the narration first, as the voice loop does before it speaks.
         try { controller.pause() } catch (e: Exception) { onProblem("#1847 pause before the intro failed: ${e.javaClass.simpleName}") }
         coroutineScope {
-            launch {
+            val prefetch = launch {
                 try { itemPlayer.prefetch(item.fictionId, item.chapterId) }
                 catch (ce: CancellationException) { throw ce }
                 catch (e: Exception) { onProblem("#1847 prefetch of ${item.chapterId} failed: ${e.javaClass.simpleName}") }
             }
             speakIntro(item, session.index, session.items.size)
+            // The download is only a head start (playItem queues it too): never wait for it past the intro.
+            prefetch.cancel()
         }
         // Stopped (or restarted) while the intro was speaking: that item is no longer wanted.
         if (gen != generation || _session.value == null) return
+        // The engine may have started the next chapter itself between the first pause and now (a body already stored
+        // locally): pause once more so nothing plays on its own, then the item's own play follows.
+        try { controller.pause() } catch (e: Exception) { onProblem("#1847 pause before the item failed: ${e.javaClass.simpleName}") }
         itemPlayer.playItem(item.fictionId, item.chapterId)
     }
 
     /** #1847: the intro before [item]; a failure, an overrun or a skip never holds the item back (#1810). */
     private suspend fun speakIntro(item: BriefingItem, index: Int, total: Int) {
-        introInFlight = true
+        val mine = Any()
+        introToken = mine
         try {
             val done = withTimeoutOrNull(INTRO_TIMEOUT_MS) { intros.speakBefore(item, index, total) }
             if (done == null) onProblem("#1847 intro before ${item.chapterId} timed out; playing without it")
@@ -251,7 +258,8 @@ class BriefingQueueController(
         } catch (e: Exception) {
             onProblem("#1847 intro before ${item.chapterId} failed: ${e.javaClass.simpleName}")
         } finally {
-            introInFlight = false
+            // Only this intro's own mark: a stop plus a new briefing may have set another since.
+            if (introToken === mine) introToken = null
         }
     }
 
