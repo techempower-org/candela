@@ -58,6 +58,7 @@ class NoteRecording(
             if (capture.isPaused) {
                 // a paused screen take records nothing: resume it, or it is not a recording to announce
                 runCatching { capture.resume() }
+                if (capture.isPaused) return false
             }
             voiceFile = capture.currentOutput
             return true
@@ -129,7 +130,7 @@ class NoteRecording(
         val started = voiceStartedFile
         voiceFile = null
         voiceStartedFile = null
-        discard()
+        if (started != null && capture.isRecording && capture.currentOutput == started) discard()
     }
 
     /**
