@@ -40,6 +40,8 @@ interface VoiceHands {
     suspend fun lastNote(): VoiceNote? = null
     /** The books in the library (not the follows), in the library's own order; none by default. */
     suspend fun libraryBooks(): List<VoiceBook> = emptyList()
+    /** The names of the sources that are switched on, in registry order; none by default. */
+    suspend fun sourceNames(): List<String> = emptyList()
     /** Notes whose title, body or transcript contains [query], newest first; none by default. */
     suspend fun searchNotes(query: String): List<VoiceNote> = emptyList()
     /** Library books that might match a spoken title; none by default. */
@@ -214,6 +216,12 @@ class VoiceLoop(
                 // a question about the library: answered from it, no yes (#1909)
                 val library = try { hands.libraryBooks() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
                 hands.speak(if (library == null) VoiceDialogue.FAILED else (VoiceDialogue.libraryTurn(library) as VoiceTurn.Say).text)
+                return
+            }
+            if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadSources) {
+                // a question about the sources: answered from the settings, no yes (#1909)
+                val names = try { hands.sourceNames() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
+                hands.speak(if (names == null) VoiceDialogue.FAILED else (VoiceDialogue.sourcesTurn(names) as VoiceTurn.Say).text)
                 return
             }
             val first = if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadLastNote) VoiceDialogue.noteTurn(hands.lastNote())
