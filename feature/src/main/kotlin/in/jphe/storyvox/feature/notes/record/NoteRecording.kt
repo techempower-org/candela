@@ -178,14 +178,13 @@ class NoteRecording(
      * already being stored is not dropped.
      */
     fun closeScreen(): Boolean {
-        if (stopLock.isLocked || !capture.isRecording) return false
+        if (stopLock.isLocked || !capture.isRecording || voiceOwns()) return false
         discard()
         return true
     }
 
     /** Abandons the take without saving anything. A take that is already closed and being stored is not the caller's to abandon. */
     fun discard() {
-        if (stopLock.isLocked) return
         cancelCap()
         voiceFile = null
         voiceStartedFile = null
