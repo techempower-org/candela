@@ -4,7 +4,7 @@ import `in`.jphe.storyvox.feature.voice.AudioNoteRecorder
 import `in`.jphe.storyvox.feature.voice.NoteSaveFailedException
 import java.io.File
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
@@ -184,9 +184,11 @@ class NoteRecordingTest {
         val store = FakeStore(yieldFirst = true)
         val r = rec(store = store)
         r.start()
-        val job = async(start = CoroutineStart.UNDISPATCHED) { r.stopAndSave() }   // runs to the store's yield
+        var outcome: SaveOutcome? = null
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { outcome = r.stopAndSave() }   // runs to the store's yield
         job.cancel()
-        assertEquals(SaveOutcome.Saved, job.await())
+        job.join()
+        assertEquals(SaveOutcome.Saved, outcome)
         assertEquals(listOf(Triple("n1", "/rec/n1.m4a", 1234L)), store.saved)
     }
 
