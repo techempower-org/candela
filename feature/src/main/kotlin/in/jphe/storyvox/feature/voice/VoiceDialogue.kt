@@ -134,6 +134,9 @@ object VoiceCommandParser {
             "cancel sleep", "cancel timer", "no sleep timer", "stop sleep timer" -> return VoiceCommand.CancelSleep
             "help", "what can i say" -> return VoiceCommand.Help
             "read last note", "read latest note", "play last note", "play latest note" -> return VoiceCommand.ReadLastNote
+            // #1911: normalise drops a / my / the, so "take a note" is "take note" and "save my note" is "save note"
+            "take note", "make note", "start note", "new note", "record note" -> return VoiceCommand.TakeNote
+            "done", "stop note", "finish note", "save note", "end note", "stop recording" -> return VoiceCommand.StopNote
             // normalise drops my / the / a / to: "continue where I left off" stays whole, "play my last book" is "play last book"
             "where i left off", "continue where i left off", "resume where i left off", "pick up where i left off", "play where i left off",
             "continue last book", "resume last book", "play last book", "continue listening" -> return VoiceCommand.ResumeLast
@@ -160,7 +163,10 @@ object VoiceCommandParser {
     }
 
     /** #1911: the words of "search my notes for <words>", else null. */
-    fun noteQuery(raw: String?): String? = null
+    fun noteQuery(raw: String?): String? {
+        if (raw.isNullOrBlank() || parse(raw) != null) return null
+        return Regex("^(?:search|find) notes? (?:about |on |containing )?(.+)$").matchEntire(normalise(raw))?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }
+    }
 
     fun isYes(raw: String, lang: VoiceLanguage): Boolean =
         if (lang == VoiceLanguage.English) isYes(raw) else normaliseEs(raw) in ES_YES
@@ -248,6 +254,7 @@ object VoiceDialogue {
         return when (cmd) {
             VoiceCommand.NowPlaying -> VoiceTurn.Say(nowPlaying(facts))
             VoiceCommand.Help -> VoiceTurn.Say(HELP)
+            VoiceCommand.TakeNote, VoiceCommand.StopNote -> VoiceTurn.Say(NOTE_VIA_LOOP_ONLY)
             else -> VoiceTurn.Confirm(repeatBack(cmd), cmd)
         }
     }
@@ -288,15 +295,27 @@ object VoiceDialogue {
         return VoiceTurn.Say(lead + text.substring(0, cut).trimEnd(' ', ',', ';', ':', '.', '-') + ". That is the start of it.")
     }
 
-    const val NOTE_RECORDING = ""
-    const val NOTE_NOT_STARTED = ""
-    const val NOTE_SAVED = ""
-    const val NOTE_NONE_ACTIVE = ""
-    const val NOTE_VIA_LOOP_ONLY = ""
+    /** #1911: said only after the recorder took the start. */
+    const val NOTE_RECORDING = "Recording your note. Wake me and say done to save it."
+    const val NOTE_NOT_STARTED = "I could not start a note."
+    const val NOTE_SAVED = "Note saved."
+    const val NOTE_NONE_ACTIVE = "No note is being recorded."
+    /** What [hear] answers to a note command: only the loop, through a [NoteRecorder], may start or stop a recording. */
+    const val NOTE_VIA_LOOP_ONLY = "I cannot take notes from here."
     fun noFacts() = VoicePlayerFacts()
 
-    /** #1911: the one-sentence answer to a note search. */
-    fun noteSearchAnswer(query: String, notes: List<VoiceNote>): String = ""
+    /** #1911: the one-sentence answer to a note search; the newest match is read, a long one cut like "read my last note". */
+    fun noteSearchAnswer(query: String, notes: List<VoiceNote>): String {
+        if (notes.isEmpty()) return "I found no notes about $query."
+        val first = notes.first()
+        val text = first.text?.trim()?.replace(Regex("\\s+"), " ")?.takeIf { it.isNotEmpty() } ?: return "That note has no text yet."
+        val title = first.title.trim()
+        val lead = if (notes.size == 1) (if (title.isEmpty()) "Your note: " else "Your note, $title: ")
+            else "I found ${notes.size} notes. The newest" + (if (title.isEmpty()) ": " else ", $title: ")
+        if (text.length <= NOTE_MAX_CHARS) return lead + text
+        val cut = text.lastIndexOf(' ', NOTE_MAX_CHARS).takeIf { it > NOTE_MAX_CHARS / 2 } ?: NOTE_MAX_CHARS
+        return lead + text.substring(0, cut).trimEnd(' ', ',', ';', ':', '.', '-') + ". That is the start of it."
+    }
 
     /** The answer to a repeat-back. */
     fun confirm(heard: String?, pending: VoiceCommand): VoiceTurn = when {

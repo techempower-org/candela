@@ -91,6 +91,16 @@ class VoiceLoop(
         emptyList()
     }
 
+    /** A recorder step that throws did not take effect (reported, never the end of the pass); a cancel stays a cancel. */
+    private suspend fun recorderStep(step: suspend () -> Boolean): Boolean = try {
+        step()
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        onActError(e)
+        false
+    }
+
     /** The last-played title for the repeat-back; a lookup that throws is no title, a cancel stays a cancel. */
     private suspend fun lastTitle(): String? = try {
         hands.lastPlayedTitle()
@@ -126,6 +136,25 @@ class VoiceLoop(
                 return
             }
             val heard = ears.listenOnce()
+            // #1911: a note is recorded or saved only through the recorder, and the pass says so only after it took effect
+            val noteCmd = if (heard != null) VoiceCommandParser.parse(heard) else null
+            if (noteCmd == VoiceCommand.TakeNote) {
+                if (recorderStep { noteRecorder.start() }) {
+                    leaveAlone = true   // a book playing over a recording would be recorded: the narration stays paused
+                    hands.speak(VoiceDialogue.NOTE_RECORDING)
+                } else hands.speak(VoiceDialogue.NOTE_NOT_STARTED)
+                return
+            }
+            if (noteCmd == VoiceCommand.StopNote) {
+                hands.speak(if (recorderStep { noteRecorder.stop() }) VoiceDialogue.NOTE_SAVED else VoiceDialogue.NOTE_NONE_ACTIVE)
+                return
+            }
+            val noteQ = VoiceCommandParser.noteQuery(heard)
+            if (noteQ != null) {
+                val found = try { hands.searchNotes(noteQ) } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
+                hands.speak(if (found == null) VoiceDialogue.FAILED else VoiceDialogue.noteSearchAnswer(noteQ, found))
+                return
+            }
             val titleQ = VoiceCommandParser.titleQuery(heard)
             val books = if (titleQ != null) hands.findBooks(titleQ) else emptyList()
             if (titleQ != null && VoiceTitles.choose(titleQ, books) == TitleChoice.None) {
