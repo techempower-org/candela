@@ -66,6 +66,7 @@ class AudioRecorder @Inject constructor(
      * false is returned so the caller can abort without a half-open recorder.
      */
     override fun start(outputFile: File): Boolean {
+        var pending: MediaRecorder? = null
         return try {
             val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(context)
@@ -73,6 +74,7 @@ class AudioRecorder @Inject constructor(
                 @Suppress("DEPRECATION")
                 MediaRecorder()
             }
+            pending = mr
             mr.setAudioSource(MediaRecorder.AudioSource.MIC)
             mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             mr.setAudioChannels(1) // mono — speech; halves size, P2b downmixes anyway
@@ -92,6 +94,8 @@ class AudioRecorder @Inject constructor(
             true
         } catch (e: Exception) {
             Log.w(TAG, "start failed for ${outputFile.name}: ${e.message}", e)
+            // the recorder allocated above is not in [recorder] yet when prepare() or start() throws: release it here
+            runCatching { pending?.release() }
             runCatching { recorder?.release() }
             recorder = null
             output = null

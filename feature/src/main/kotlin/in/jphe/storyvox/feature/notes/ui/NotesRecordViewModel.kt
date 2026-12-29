@@ -130,8 +130,13 @@ class NotesRecordViewModel @Inject constructor(
     fun cancel() {
         ticker?.cancel()
         ticker = null
-        audioRecorder.discard()
-        stopFgs()
+        // a take the voice command holds is not the screen's to delete on Back or close (#1911): the screen only stops showing it
+        if (audioRecorder.isRecording) {
+            noteRecording.abandonScreenTake()
+        } else {
+            audioRecorder.discard()
+            stopFgs()
+        }
         _uiState.value = RecordUiState()
     }
 

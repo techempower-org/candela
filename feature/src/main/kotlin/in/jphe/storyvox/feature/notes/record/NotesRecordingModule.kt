@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.core.content.ContextCompat
 import dagger.Module
 import dagger.Provides
@@ -40,21 +41,24 @@ object NotesRecordingModule {
     ): NoteRecording = NoteRecording(
         capture = capture,
         foreground = ServiceMicForeground(context),
-        store = NoteStore { noteId, audioPath, durationMs ->
-            val now = System.currentTimeMillis()
-            notes.upsert(
-                NoteEntity(
-                    id = noteId,
-                    title = "",
-                    createdAt = now,
-                    updatedAt = now,
-                    audioPath = audioPath,
-                    durationMs = durationMs,
-                    transcriptionStatus = TranscriptionStatus.PENDING,
-                ),
-            )
-            scheduler.enqueue(noteId)
-        },
+        store = noteStoreOf(
+            upsert = { noteId, audioPath, durationMs ->
+                val now = System.currentTimeMillis()
+                notes.upsert(
+                    NoteEntity(
+                        id = noteId,
+                        title = "",
+                        createdAt = now,
+                        updatedAt = now,
+                        audioPath = audioPath,
+                        durationMs = durationMs,
+                        transcriptionStatus = TranscriptionStatus.PENDING,
+                    ),
+                )
+            },
+            enqueue = { noteId -> scheduler.enqueue(noteId) },
+            onEnqueueFailed = { Log.w("NotesRecording", "transcription job not queued: ${it::class.java.simpleName}") },
+        ),
         recordingsDir = recordingsDir,
         micGranted = {
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

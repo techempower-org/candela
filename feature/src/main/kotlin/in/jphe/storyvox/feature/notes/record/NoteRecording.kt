@@ -43,6 +43,8 @@ class NoteRecording(
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
     @Volatile private var voiceFile: File? = null
+    /** The take THIS side opened (not one it claimed from the screen): the only one a voice cancel may delete. */
+    @Volatile private var voiceStartedFile: File? = null
 
     /** True when the voice side holds the take that is recording now (it started it, or claimed one already under way). */
     fun voiceOwns(): Boolean {
@@ -53,6 +55,11 @@ class NoteRecording(
     /** True when a recording is under way afterwards (already one counts, and the voice side then holds it). */
     fun start(): Boolean {
         if (capture.isRecording) {
+            if (capture.isPaused) {
+                // a paused screen take records nothing: resume it, or it is not a recording to announce
+                runCatching { capture.resume() }
+                if (capture.isPaused) return false
+            }
             voiceFile = capture.currentOutput
             return true
         }
@@ -68,7 +75,10 @@ class NoteRecording(
             // whatever happened, an Error included: a service with no recorder behind it is stopped again
             if (!opened) runCatching { foreground.stop() }
         }
-        if (opened) voiceFile = file
+        if (opened) {
+            voiceFile = file
+            voiceStartedFile = file
+        }
         return opened
     }
 
@@ -91,6 +101,7 @@ class NoteRecording(
             runCatching { foreground.stop() }
         }
         voiceFile = null
+        voiceStartedFile = null
         val noteId = file?.nameWithoutExtension
         if (durationMs < 0L || file == null || noteId == null) return SaveOutcome.Failed
         return withContext(NonCancellable) {
@@ -106,12 +117,21 @@ class NoteRecording(
     /** Abandons the take without saving anything. */
     fun discard() {
         voiceFile = null
+        voiceStartedFile = null
         runCatching { capture.discard() }
         runCatching { foreground.stop() }
     }
 
-    /** Drops the take (the earlier behaviour). */
-    fun cancelVoiceTake() { discard() }
+    /**
+     * The voice pass cannot go on with its take (it could not tell the user): drops a take THIS side started, and only
+     * releases the claim on one it took over from the Record screen, which goes on recording there.
+     */
+    fun cancelVoiceTake() {
+        val started = voiceStartedFile
+        voiceFile = null
+        voiceStartedFile = null
+        if (started != null && capture.isRecording && capture.currentOutput == started) discard()
+    }
 
     /**
      * The Record screen was torn down: drops a take that is recording and was NOT started or claimed by voice (a screen
@@ -124,12 +144,20 @@ class NoteRecording(
     }
 }
 
-/** The store over the two steps (the earlier behaviour: the job failing fails the whole save). */
+/**
+ * The [NoteStore] over the two real steps: the note row, then its transcription job. The row is the note: a job that
+ * cannot be queued (WorkManager not ready) leaves a PENDING note the transcription prompt can pick up, so it is
+ * reported through [onEnqueueFailed] and the take still counts as saved.
+ */
 fun noteStoreOf(
     upsert: suspend (noteId: String, audioPath: String, durationMs: Long) -> Unit,
     enqueue: (noteId: String) -> Unit,
     onEnqueueFailed: (Exception) -> Unit = {},
 ): NoteStore = NoteStore { noteId, audioPath, durationMs ->
     upsert(noteId, audioPath, durationMs)
-    enqueue(noteId)
+    try {
+        enqueue(noteId)
+    } catch (e: Exception) {
+        onEnqueueFailed(e)
+    }
 }

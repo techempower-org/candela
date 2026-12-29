@@ -143,13 +143,19 @@ class VoiceLoop(
             if (noteCmd == VoiceCommand.TakeNote) {
                 if (recorderStep { noteRecorder.start() }) {
                     leaveAlone = true   // a book playing over a recording would be recorded: the narration stays paused
+                    var announced = false
                     try {
-                        hands.speak(VoiceDialogue.NOTE_RECORDING)
+                        announced = hands.speakChecked(VoiceDialogue.NOTE_RECORDING)
                     } catch (t: Throwable) {
                         // a recording the user was never told about must not run on: drop it, let the book resume, and fail as it did
                         leaveAlone = false
                         withContext(NonCancellable) { try { noteRecorder.cancel() } catch (e: Exception) { onActError(e) } }
                         throw t
+                    }
+                    if (!announced) {
+                        // speech could not start (no voice, no engine) and returned normally: the user was not told either
+                        leaveAlone = false
+                        withContext(NonCancellable) { try { noteRecorder.cancel() } catch (e: Exception) { onActError(e) } }
                     }
                 } else hands.speak(VoiceDialogue.NOTE_NOT_STARTED)
                 return
