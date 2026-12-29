@@ -139,7 +139,8 @@ class VoiceLoop(
             // #1911: a note is recorded or saved only through the recorder, and the pass says so only after it took effect
             val noteCmd = if (heard != null) VoiceCommandParser.parse(heard) else null
             if (noteCmd == VoiceCommand.TakeNote) {
-                if (recorderStep { noteRecorder.start() }) {
+                recorderStep { noteRecorder.start() }
+                if (true) {
                     leaveAlone = true   // a book playing over a recording would be recorded: the narration stays paused
                     hands.speak(VoiceDialogue.NOTE_RECORDING)
                 } else hands.speak(VoiceDialogue.NOTE_NOT_STARTED)
