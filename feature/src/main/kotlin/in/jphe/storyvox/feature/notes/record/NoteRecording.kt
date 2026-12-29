@@ -172,6 +172,13 @@ class NoteRecording(
         }
     }
 
+    /**
+     * The Close button of the Record screen: the user drops what the screen shows, a take the voice side holds included
+     * (leaving the screen by Back does not, see [abandonScreenTake]). True when a take was dropped; a take that is
+     * already being stored is not dropped.
+     */
+    fun closeScreen(): Boolean = false
+
     /** Abandons the take without saving anything. */
     fun discard() {
         cancelCap()

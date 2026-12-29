@@ -404,6 +404,64 @@ class NoteRecordingTest {
         assertEquals(2, store.saved.size)
     }
 
+    @Test fun `a discard that arrives while the take is being stored does not touch the recorder or the save`() = runTest {
+        val store = FakeStore(delayMs = 5_000L)
+        val r = rec(store = store)
+        r.start()
+        var outcome: SaveOutcome? = null
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { outcome = r.stopAndSave() }   // runs to the store's delay
+        log.clear()
+        r.discard()
+        assertEquals(emptyList<String>(), log)
+        advanceTimeBy(5_000)
+        job.join()
+        assertEquals(SaveOutcome.Saved, outcome)
+        assertEquals(1, store.saved.size)
+    }
+
+    @Test fun `closing the screen on a voice take discards it, stops the service and the limit never fires`() = runTest {
+        val r = rec(scope = backgroundScope, capMs = 1_000L)
+        r.start()
+        log.clear()
+        assertTrue(r.closeScreen())
+        assertEquals(listOf("capture.discard", "fg.stop"), log)
+        assertFalse(r.voiceOwns())
+        log.clear()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(emptyList<String>(), log)
+        assertEquals(SaveOutcome.NothingRecorded, r.stopAndSave())
+        assertNull(r.takeCapNotice())
+    }
+
+    @Test fun `closing the screen on a take the screen started discards it too`() {
+        val capture = FakeCapture()
+        val r = rec(capture = capture)
+        capture.startFromScreen(File("/rec/screen.m4a"))
+        assertTrue(r.closeScreen())
+        assertEquals(listOf("capture.discard", "fg.stop"), log)
+        assertFalse(capture.isRecording)
+    }
+
+    @Test fun `closing the screen with nothing recording does nothing`() {
+        assertFalse(rec().closeScreen())
+        assertEquals(emptyList<String>(), log)
+    }
+
+    @Test fun `closing the screen while the take is being stored leaves the save alone`() = runTest {
+        val store = FakeStore(delayMs = 5_000L)
+        val r = rec(store = store)
+        r.start()
+        var outcome: SaveOutcome? = null
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { outcome = r.stopAndSave() }
+        log.clear()
+        assertFalse(r.closeScreen())
+        assertEquals(emptyList<String>(), log)
+        advanceTimeBy(5_000)
+        job.join()
+        assertEquals(SaveOutcome.Saved, outcome)
+    }
+
     @Test fun `a screen take the voice side claimed gets the limit`() = runTest {
         val capture = FakeCapture()
         val store = FakeStore()
