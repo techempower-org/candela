@@ -327,7 +327,7 @@ object VoiceDialogue {
             shown.size == 1 -> shown[0]
             shown.size == 2 -> "${shown[0]} and ${shown[1]}"
             shown.size == 3 -> shown.dropLast(1).joinToString(", ") + " and " + shown.last()
-            else -> shown.joinToString(", ")
+            else -> shown.take(3).joinToString(", ") + " and ${shown.size - 3} more"
         }
         return VoiceTurn.Say("${shown.size} ${if (shown.size == 1) "source is" else "sources are"} on: $list.")
     }
