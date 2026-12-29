@@ -26,11 +26,13 @@ class NoteRecordingTest {
         var throwOnStop: Boolean = false,
         var errorOnStart: Boolean = false,
         var errorOnStop: Boolean = false,
+        var resumeFails: Boolean = false,
     ) : NoteCapture {
         private var recording = false
         private var out: File? = null
         override val isRecording get() = recording
-        override val isPaused = false
+        var paused = false
+        override val isPaused get() = paused
         override val currentOutput get() = out
         override val maxAmplitude = 0
         override fun start(outputFile: File): Boolean {
@@ -41,10 +43,10 @@ class NoteRecordingTest {
             return startResult
         }
         /** A take begun from the Record screen: the recorder is opened with no NoteRecording involved. */
-        fun startFromScreen(file: File) { recording = true; out = file }
+        fun startFromScreen(file: File, paused: Boolean = false) { recording = true; out = file; this.paused = paused }
         override fun elapsedMs() = 0L
         override fun pause() = Unit
-        override fun resume() = Unit
+        override fun resume() { log += "capture.resume"; if (!resumeFails) paused = false }
         override fun stop(): Long {
             log += "capture.stop"
             val file = out
@@ -263,5 +265,66 @@ class NoteRecordingTest {
         } catch (e: NoteSaveFailedException) {
             // expected
         }
+    }
+
+    @Test fun `taking a note over a paused screen take resumes it before it counts as recording`() {
+        val capture = FakeCapture()
+        val r = rec(capture = capture)
+        capture.startFromScreen(File("/rec/screen.m4a"), paused = true)
+        assertTrue(r.start())
+        assertEquals(listOf("capture.resume"), log)
+        assertFalse(capture.isPaused)
+        assertTrue(r.voiceOwns())
+    }
+
+    @Test fun `a paused screen take that will not resume is not a recording and is not claimed`() {
+        val capture = FakeCapture(resumeFails = true)
+        val r = rec(capture = capture)
+        capture.startFromScreen(File("/rec/screen.m4a"), paused = true)
+        assertFalse(r.start())
+        assertEquals(listOf("capture.resume"), log)
+        assertFalse(r.voiceOwns())
+    }
+
+    @Test fun `cancelling after claiming a screen take releases the claim and keeps the take`() = runBlocking {
+        val capture = FakeCapture()
+        val r = rec(capture = capture)
+        capture.startFromScreen(File("/rec/screen.m4a"))
+        assertTrue(r.start())
+        log.clear()
+        AudioNoteRecorder(r).cancel()
+        assertEquals(emptyList<String>(), log)
+        assertTrue(capture.isRecording)
+        assertFalse(r.voiceOwns())
+        assertTrue(r.abandonScreenTake())   // it is the screen's again
+    }
+
+    @Test fun `cancelling a take the voice side started drops it`() {
+        val r = rec()
+        r.start()
+        log.clear()
+        r.cancelVoiceTake()
+        assertEquals(listOf("capture.discard", "fg.stop"), log)
+    }
+
+    @Test fun `a note whose job cannot be queued is still saved, and the failure is reported`() = runBlocking {
+        val calls = mutableListOf<String>()
+        val failures = mutableListOf<Exception>()
+        val store = noteStoreOf(
+            upsert = { id, _, _ -> calls += "upsert:$id" },
+            enqueue = { calls += "enqueue:$it"; throw IllegalStateException("workmanager") },
+            onEnqueueFailed = { failures += it },
+        )
+        store.saveRecorded("n1", "/rec/n1.m4a", 5L)
+        assertEquals(listOf("upsert:n1", "enqueue:n1"), calls)
+        assertEquals(1, failures.size)
+    }
+
+    @Test fun `a note whose row cannot be written is a failed save`() = runBlocking {
+        val store = noteStoreOf(upsert = { _, _, _ -> throw IllegalStateException("db") }, enqueue = { log += "enqueue" })
+        val r = rec(store = store)
+        r.start()
+        assertEquals(SaveOutcome.Failed, r.stopAndSave())
+        assertFalse(log.contains("enqueue"))
     }
 }

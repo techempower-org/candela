@@ -110,6 +110,9 @@ class NoteRecording(
         runCatching { foreground.stop() }
     }
 
+    /** Drops the take (the earlier behaviour). */
+    fun cancelVoiceTake() { discard() }
+
     /**
      * The Record screen was torn down: drops a take that is recording and was NOT started or claimed by voice (a screen
      * take with no screen is a mic service running with no UI); leaves a voice take alone. True when it dropped one.
@@ -119,4 +122,14 @@ class NoteRecording(
         discard()
         return true
     }
+}
+
+/** The store over the two steps (the earlier behaviour: the job failing fails the whole save). */
+fun noteStoreOf(
+    upsert: suspend (noteId: String, audioPath: String, durationMs: Long) -> Unit,
+    enqueue: (noteId: String) -> Unit,
+    onEnqueueFailed: (Exception) -> Unit = {},
+): NoteStore = NoteStore { noteId, audioPath, durationMs ->
+    upsert(noteId, audioPath, durationMs)
+    enqueue(noteId)
 }

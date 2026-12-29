@@ -34,6 +34,8 @@ interface VoiceHands {
     /** True when the command took effect; false when it could not (e.g. a briefing with nothing to play). */
     suspend fun perform(command: VoiceCommand): Boolean
     suspend fun speak(text: String)
+    /** Like [speak], but false when the speech could not start (no voice, no engine); true by default. */
+    suspend fun speakChecked(text: String): Boolean { speak(text); return true }
     /** The newest note, or null when there are none. */
     suspend fun lastNote(): VoiceNote? = null
     /** Notes whose title, body or transcript contains [query], newest first; none by default. */

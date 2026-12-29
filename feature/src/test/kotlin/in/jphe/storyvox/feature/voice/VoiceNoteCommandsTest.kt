@@ -66,7 +66,7 @@ class VoiceNoteCommandsTest {
         assertTrue(s, s.endsWith(" That is the start of it.") && !s.contains("word200"))
     }
 
-    private class Hands(val found: List<VoiceNote> = emptyList(), val throwOnSearch: Boolean = false, val throwOnRecording: Throwable? = null) : VoiceHands {
+    private class Hands(val found: List<VoiceNote> = emptyList(), val throwOnSearch: Boolean = false, val throwOnRecording: Throwable? = null, val speakOk: Boolean = true) : VoiceHands {
         val log = mutableListOf<String>()
         override suspend fun facts() = VoicePlayerFacts("Book", "Ch 1", true)
         override suspend fun perform(command: VoiceCommand): Boolean { log += "do:$command"; return true }
@@ -75,6 +75,11 @@ class VoiceNoteCommandsTest {
         override suspend fun speak(text: String) {
             if (throwOnRecording != null && text == VoiceDialogue.NOTE_RECORDING) throw throwOnRecording
             log += "say:$text"
+        }
+        override suspend fun speakChecked(text: String): Boolean {
+            if (!speakOk && text == VoiceDialogue.NOTE_RECORDING) return false
+            speak(text)
+            return true
         }
         override suspend fun searchNotes(query: String): List<VoiceNote> {
             log += "search:$query"
@@ -171,5 +176,13 @@ class VoiceNoteCommandsTest {
         VoiceLoop(Ears("done"), h, onActError = { errors += it }, noteRecorder = Recorder(saveFails = true)).runOnce()
         assertEquals(1, errors.size)
         assertEquals(listOf("pauseNarr", "say:${VoiceDialogue.NOTE_SAVE_FAILED}", "resumeNarr"), h.log)
+    }
+
+    @Test fun `a recording whose announcement could not start is cancelled and the book resumes`() = runBlocking {
+        val h = Hands(speakOk = false)
+        val r = Recorder()
+        VoiceLoop(Ears("take a note"), h, noteRecorder = r).runOnce()
+        assertEquals(listOf("start", "cancel"), r.log)
+        assertEquals(listOf("pauseNarr", "resumeNarr"), h.log)
     }
 }

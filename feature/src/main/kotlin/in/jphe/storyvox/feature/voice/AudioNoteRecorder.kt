@@ -13,5 +13,5 @@ class AudioNoteRecorder(private val recording: NoteRecording) : NoteRecorder {
         SaveOutcome.Failed -> throw NoteSaveFailedException()
     }
 
-    override suspend fun cancel() = recording.discard()
+    override suspend fun cancel() = recording.cancelVoiceTake()
 }
