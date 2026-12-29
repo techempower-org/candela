@@ -150,6 +150,9 @@ object VoiceCommandParser {
             // #1909: normalise drops a / my / the / to, so "add this to my library" is "add this library"
             "add library", "add this library", "add this book library", "add it library",
             "save library", "save this library", "save this book library" -> return VoiceCommand.AddThis
+            // #1909: normalise drops my / the / a / to / for, so "list my sources" is "list sources"
+            "what sources are on", "which sources are on", "what sources are switched on", "which sources are switched on",
+            "what sources do i have", "which sources do i have", "list sources", "read sources" -> return VoiceCommand.ReadSources
             // #1911: normalise drops a / my / the, so "take a note" is "take note" and "save my note" is "save note"
             "take note", "make note", "start note", "new note", "record note" -> return VoiceCommand.TakeNote
             "done", "stop note", "finish note", "save note", "end note", "stop recording" -> return VoiceCommand.StopNote
@@ -317,7 +320,17 @@ object VoiceDialogue {
         return VoiceTurn.Say("You have ${names.size} ${if (names.size == 1) "book" else "books"}: $list.")
     }
     /** #1909: the spoken answer to "what sources are on". */
-    fun sourcesTurn(names: List<String>): VoiceTurn = VoiceTurn.Say("")
+    fun sourcesTurn(names: List<String>): VoiceTurn {
+        if (names.isEmpty()) return VoiceTurn.Say("No sources are switched on.")
+        val shown = names.map { it.trim().take(MAX_TITLE_CHARS).trimEnd().ifEmpty { "an unnamed source" } }
+        val list = when {
+            shown.size == 1 -> shown[0]
+            shown.size == 2 -> "${shown[0]} and ${shown[1]}"
+            shown.size == 3 -> shown.dropLast(1).joinToString(", ") + " and " + shown.last()
+            else -> shown.take(3).joinToString(", ") + " and ${shown.size - 3} more"
+        }
+        return VoiceTurn.Say("${shown.size} ${if (shown.size == 1) "source is" else "sources are"} on: $list.")
+    }
 
     /** Slice 5: the spoken answer to "read my last note"; a question, so never confirmed. */
     fun noteTurn(note: VoiceNote?): VoiceTurn {

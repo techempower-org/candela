@@ -128,6 +128,9 @@ class PlayerVoiceHands @Inject constructor(
 
     /** The library only (the follows are not read here); a failed read throws and the loop says so. */
     override suspend fun libraryBooks(): List<VoiceBook> = libraryRepo.snapshot().map { VoiceBook(it.id, it.title) }
+    /** The sources switched on (an explicit setting wins, else the plugin default), in registry order; a failed read throws and the loop says so. */
+    override suspend fun sourceNames(): List<String> =
+        SearchableSources.enabledOnly(registry.all, settings.settings.first().sourcePluginsEnabled).map { it.displayName }
 
     /** The newest note (the list is ordered by updatedAt, newest first); its words are the body, else the transcript. */
     override suspend fun lastNote(): VoiceNote? {

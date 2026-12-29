@@ -218,6 +218,12 @@ class VoiceLoop(
                 hands.speak(if (library == null) VoiceDialogue.FAILED else (VoiceDialogue.libraryTurn(library) as VoiceTurn.Say).text)
                 return
             }
+            if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadSources) {
+                // a question about the sources: answered from the settings, no yes (#1909)
+                val names = try { hands.sourceNames() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
+                hands.speak(if (names == null) VoiceDialogue.FAILED else (VoiceDialogue.sourcesTurn(names) as VoiceTurn.Say).text)
+                return
+            }
             val first = if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadLastNote) VoiceDialogue.noteTurn(hands.lastNote())
                 else if (titleQ != null) VoiceDialogue.titleTurn(titleQ, books) else VoiceDialogue.hear(heard, hands.facts())
             when (val turn = first) {
