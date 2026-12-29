@@ -105,7 +105,6 @@ class NoteRecording(
      */
     suspend fun stopAndSave(): SaveOutcome {
         // from here the take is being closed by hand: the limit must not fire into it (a limit already running is waited for)
-        cancelCap()
         return stopLock.withLock { stopAndSaveLocked() }
     }
 
@@ -126,7 +125,7 @@ class NoteRecording(
     }
 
     private fun cancelCap() {
-        if (!capRunning) capJob?.cancel()
+        capJob?.cancel()
         capJob = null
     }
 
@@ -138,7 +137,6 @@ class NoteRecording(
                 // only a take the voice side still holds; one that ended or was handed back to the screen is left alone
                 if (!capture.isRecording || !voiceOwns()) SaveOutcome.NothingRecorded else stopAndSaveLocked()
             }
-            if (outcome != SaveOutcome.NothingRecorded) capNotice = outcome
         } finally {
             capRunning = false
         }
