@@ -22,6 +22,7 @@ import `in`.jphe.storyvox.feature.api.UiGitHubAuthState
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -357,7 +359,7 @@ class BrowseViewModel @Inject constructor(
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val paginator: StateFlow<BrowsePaginator?> = run {
+    private val taggedPaginator: StateFlow<TaggedPaginator?> = run {
         val baseTuple = combine(
             _sourceId,
             _tab,
@@ -389,13 +391,22 @@ class BrowseViewModel @Inject constructor(
             }
         }
             .distinctUntilChanged()
-            .map { triple -> triple?.let { (source, sourceId, _) -> repo.paginator(source, sourceId) } }
+            .map { triple -> triple?.let { (source, sourceId, _) -> TaggedPaginator(sourceId, repo.paginator(source, sourceId)) } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     }
+
+    private val paginator: StateFlow<BrowsePaginator?> =
+        taggedPaginator.map { it?.paginator }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {
         viewModelScope.launch {
             paginator.collectLatest { p -> p?.loadNext() }
+        }
+        viewModelScope.launch {
+            royalRoadSignInRefreshes(
+                signedInAs = authRepo.sessionState(SourceIds.ROYAL_ROAD).map { (it as? SessionState.Authenticated)?.cookieHeader },
+                sourceId = { _sourceId.value },
+            ).collect { royalRoadPaginatorToRefresh(taggedPaginator.value)?.let { refresh(it) } }
         }
         viewModelScope.launch {
             githubSignedIn.collectLatest { signedIn ->
@@ -675,7 +686,10 @@ class BrowseViewModel @Inject constructor(
      *  changes, so refresh has to push `loadNext()` itself. No-op when
      *  no paginator is active (e.g. Search tab with empty query). */
     fun refresh() {
-        val p = paginator.value ?: return
+        refresh(paginator.value ?: return)
+    }
+
+    private fun refresh(p: BrowsePaginator) {
         viewModelScope.launch {
             _isRefreshing.value = true
             try {
@@ -835,6 +849,64 @@ data class NotionConnectionUi(
  */
 internal fun notionPaginatorRefreshKey(sourceId: String, notionConfigKey: String): String =
     if (sourceId == SourceIds.NOTION_PAT) notionConfigKey else ""
+
+/**
+ * Issue #1871 — whether Browse shows the Royal Road sign-in prompt in place
+ * of the listing: while signed out, and also whenever the source itself
+ * answered AuthRequired with nothing on screen. The legacy `pref_signed_in`
+ * flag can claim "signed in" while the source's auth row is missing, which
+ * used to land on a generic error whose Retry could never succeed.
+ */
+internal fun showRoyalRoadSignInCta(
+    sourceId: String,
+    royalRoadSignedIn: Boolean,
+    authRequired: Boolean,
+    hasItems: Boolean,
+): Boolean = sourceId == SourceIds.ROYAL_ROAD &&
+    (!royalRoadSignedIn || (authRequired && !hasItems))
+
+/**
+ * One [Unit] each time the Royal Road session turns signed in, or is replaced by a session with another cookie (the
+ * legacy case: the old session had no auth row, the signed-in Boolean stays true, so a Boolean change cannot see a
+ * sign-in), while Browse is on the Royal Road source (#1871). [signedInAs] is the session's cookie, or null when not
+ * signed in; the same cookie with its metadata filled in later is not a sign-in. The first value is only the starting state.
+ * Which paginator the refresh then acts on is [royalRoadPaginatorToRefresh]'s call (Browse's own source id changes before its
+ * paginator does). The cookie is never logged. When the legacy flag was false, the same sign-in also rebuilds the paginator,
+ * so at most one extra fetch follows; that is accepted, a refresh is cheap and a missed one leaves the prompt stuck.
+ */
+/** A paginator with the source it was built for: Browse's own source id moves before the paginator does (#1871). */
+internal class TaggedPaginator(val sourceId: String, val paginator: BrowsePaginator)
+
+/**
+ * The paginator a Royal Road sign-in refresh acts on: the CURRENT one, and only when it was built for Royal Road. The
+ * refresh has to act on this tagged paginator itself, not on the separately derived `paginator` value, which lags it
+ * by one hop after a rebuild (#1871).
+ */
+internal fun royalRoadPaginatorToRefresh(current: TaggedPaginator?): BrowsePaginator? =
+    current?.takeIf { it.sourceId == SourceIds.ROYAL_ROAD }?.paginator
+
+internal fun royalRoadSignInRefreshes(
+    signedInAs: Flow<String?>,
+    sourceId: () -> String,
+): Flow<Unit> = flow {
+    var seen = false
+    var was: String? = null
+    signedInAs.distinctUntilChanged().collect { now ->
+        if (shouldRefreshAfterRoyalRoadSignIn(seen, was, now, sourceId())) emit(Unit)
+        seen = true
+        was = now
+    }
+}
+
+/**
+ * Issue #1871 — after a Royal Road sign-in the paginator has to be refreshed by hand: in the legacy case (the old
+ * flag says signed in, the source's auth row was missing) the signed-in boolean, and so the paginator key, is true
+ * before and after, nothing else would refetch, and the sign-in prompt would stay on screen with no way to retry.
+ * [seen] is false for the first value of the session flow (no change happened yet); [wasCookie] and [nowCookie] are the
+ * session's cookie before and after, null when signed out. A new cookie over an old one is a replaced session.
+ */
+internal fun shouldRefreshAfterRoyalRoadSignIn(seen: Boolean, wasCookie: String?, nowCookie: String?, sourceId: String): Boolean =
+    sourceId == SourceIds.ROYAL_ROAD && seen && nowCookie != null && nowCookie != wasCookie
 
 /** #1534 — Browse-side snapshot for the "Connect Google Drive" empty state. */
 data class GoogleDriveConnectionUi(
