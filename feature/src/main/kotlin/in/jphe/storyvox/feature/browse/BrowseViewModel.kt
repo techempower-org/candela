@@ -885,7 +885,7 @@ internal class TaggedPaginator(val sourceId: String, val paginator: BrowsePagina
  * by one hop after a rebuild (#1871).
  */
 internal fun royalRoadPaginatorToRefresh(current: TaggedPaginator?): BrowsePaginator? =
-    current?.takeIf { it.sourceId == SourceIds.ROYAL_ROAD }?.paginator
+    current?.paginator
 
 internal fun royalRoadSignInRefreshes(
     signedInAs: Flow<String?>,
