@@ -65,7 +65,8 @@ class NoteRecordingTest {
             if (throwOnStop) throw IllegalStateException("stop")
             return if (file != null) stopResult else -1L
         }
-        override fun discard() { log += "capture.discard"; recording = false; out = null }
+        var onDiscard: (() -> Unit)? = null
+        override fun discard() { onDiscard?.invoke(); log += "capture.discard"; recording = false; out = null }
     }
 
     private inner class FakeForeground(val throwOnStart: Boolean = false) : MicForeground {
@@ -417,6 +418,22 @@ class NoteRecordingTest {
         job.join()
         assertEquals(SaveOutcome.Saved, outcome)
         assertEquals(1, store.saved.size)
+    }
+
+    @Test fun `a save that starts while a discard is under way waits and finds nothing, so no note is saved without its audio`() = runTest {
+        val capture = FakeCapture()
+        val store = FakeStore()
+        val r = rec(capture = capture, store = store)
+        r.start()
+        var outcome: SaveOutcome? = null
+        var job: Job? = null
+        // the interleaving: a save (the limit's, or a "done") begins inside discard(), after discard() looked at the lock
+        capture.onDiscard = { job = launch(start = CoroutineStart.UNDISPATCHED) { outcome = r.stopAndSave() } }
+        r.discard()
+        job!!.join()
+        assertEquals(SaveOutcome.NothingRecorded, outcome)
+        assertEquals(0, store.saved.size)
+        assertFalse(log.contains("store"))
     }
 
     @Test fun `closing the screen on a voice take discards it, stops the service and the limit never fires`() = runTest {
