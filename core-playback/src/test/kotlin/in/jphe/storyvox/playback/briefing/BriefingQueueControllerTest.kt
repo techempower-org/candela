@@ -256,7 +256,7 @@ class BriefingQueueControllerTest {
         val queue = introQueue(backgroundScope, log)
         queue.start(BriefingConfig(emptyList()))
         runCurrent()
-        assertEquals(listOf("pause", "intro:c1@0/3", "play:c1"), log)
+        assertEquals(listOf("pause", "intro:c1@0/3", "pause", "play:c1"), log)
     }
 
     @Test fun `the next item gets its intro after the previous one finishes`() = runTest {
@@ -268,7 +268,7 @@ class BriefingQueueControllerTest {
         controller.emittableEvents.emit(PlaybackUiEvent.ChapterDone("c1"))
         runCurrent()
         assertEquals(
-            listOf("pause", "intro:c1@0/3", "play:c1", "pause", "intro:c2@1/3", "play:c2"),
+            listOf("pause", "intro:c1@0/3", "pause", "play:c1", "pause", "intro:c2@1/3", "pause", "play:c2"),
             log,
         )
     }
@@ -287,11 +287,11 @@ class BriefingQueueControllerTest {
         runCurrent()
         controller.emittableEvents.emit(PlaybackUiEvent.ChapterChanged("engine-next"))
         runCurrent()
-        assertEquals(listOf("pause", "intro:c1", "play:c1", "pause", "intro:c2"), log)
+        assertEquals(listOf("pause", "intro:c1", "pause", "play:c1", "pause", "intro:c2"), log)
         assertEquals(1, queue.session.value?.index)
         gate.complete(Unit)
         runCurrent()
-        assertEquals(listOf("pause", "intro:c1", "play:c1", "pause", "intro:c2", "play:c2"), log)
+        assertEquals(listOf("pause", "intro:c1", "pause", "play:c1", "pause", "intro:c2", "pause", "play:c2"), log)
     }
 
     @Test fun `an intro that throws is reported and the item still plays`() = runTest {
@@ -300,7 +300,7 @@ class BriefingQueueControllerTest {
         val queue = introQueue(backgroundScope, log, problems) { _, _, _ -> throw IllegalStateException("engine gone") }
         queue.start(BriefingConfig(emptyList()))
         runCurrent()
-        assertEquals(listOf("pause", "play:c1"), log)
+        assertEquals(listOf("pause", "pause", "play:c1"), log)
         assertEquals(1, problems.size)
     }
 
@@ -311,7 +311,7 @@ class BriefingQueueControllerTest {
         val started = launch { queue.start(BriefingConfig(emptyList())) }
         runCurrent()
         started.join()
-        assertEquals(listOf("pause", "play:c1"), log)
+        assertEquals(listOf("pause", "pause", "play:c1"), log)
         assertEquals(1, problems.size)
     }
 
@@ -327,7 +327,7 @@ class BriefingQueueControllerTest {
         advanceTimeBy(2)
         runCurrent()
         started.join()
-        assertEquals(listOf("pause", "play:c1"), log)
+        assertEquals(listOf("pause", "pause", "play:c1"), log)
         assertEquals(1, problems.size)
     }
 
@@ -363,6 +363,51 @@ class BriefingQueueControllerTest {
         queue.start(BriefingConfig(emptyList()))
         runCurrent()
         assertEquals(listOf("c1"), prefetches)
+    }
+
+    @Test fun `the narration is paused again right before the item plays`() = runTest {
+        val log = mutableListOf<String>()
+        val queue = introQueue(backgroundScope, log)
+        queue.start(BriefingConfig(emptyList()))
+        runCurrent()
+        assertEquals("pause", log[log.indexOf("play:c1") - 1])
+    }
+
+    @Test fun `a download that never queues does not hold the item back`() = runTest {
+        val log = mutableListOf<String>()
+        val queue = BriefingQueueController(
+            RecordingController(onPause = { log += "pause" }),
+            FakeBuilder((1..3).map(::item)),
+            backgroundScope,
+            itemPlayer = object : BriefingItemPlayer {
+                override suspend fun playItem(fictionId: String, chapterId: String) { log += "play:$chapterId" }
+                override suspend fun prefetch(fictionId: String, chapterId: String) = awaitCancellation()
+            },
+            intros = BriefingIntros { i, idx, total -> log += "intro:${i.chapterId}@$idx/$total" },
+        )
+        launch { queue.start(BriefingConfig(emptyList())) }
+        runCurrent()
+        assertEquals(listOf("pause", "intro:c1@0/3", "pause", "play:c1"), log)
+    }
+
+    @Test fun `an old intro finishing after a new briefing began does not unmark the new intro`() = runTest {
+        val log = mutableListOf<String>()
+        val cancels = mutableListOf<String>()
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+        val gates = ArrayDeque(listOf(first, second))
+        val queue = introQueue(backgroundScope, log, cancels = cancels) { _, _, _ -> gates.removeFirst().await() }
+        launch { queue.start(BriefingConfig(emptyList())) }
+        runCurrent()
+        queue.stop()
+        launch { queue.start(BriefingConfig(emptyList())) }
+        runCurrent()
+        first.complete(Unit)
+        runCurrent()
+        queue.stop()
+        assertEquals(2, cancels.size)
+        second.complete(Unit)
+        runCurrent()
     }
 
     // ─── test doubles ─────────────────────────────────────────────────────────
