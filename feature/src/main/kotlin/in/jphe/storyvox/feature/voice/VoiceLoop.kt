@@ -36,6 +36,8 @@ interface VoiceHands {
     suspend fun speak(text: String)
     /** The newest note, or null when there are none. */
     suspend fun lastNote(): VoiceNote? = null
+    /** The books in the library (not the follows), in the library's own order; none by default. */
+    suspend fun libraryBooks(): List<VoiceBook> = emptyList()
     /** Notes whose title, body or transcript contains [query], newest first; none by default. */
     suspend fun searchNotes(query: String): List<VoiceNote> = emptyList()
     /** Library books that might match a spoken title; none by default. */

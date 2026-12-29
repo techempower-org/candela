@@ -28,6 +28,8 @@ sealed interface VoiceCommand {
     data object Help : VoiceCommand
     /** Slice 5: read the newest note aloud. */
     data object ReadLastNote : VoiceCommand
+    /** #1909: read the library's titles aloud (a question, never confirmed). */
+    data object ReadLibrary : VoiceCommand
     /** #1911: start recording a note. Handled by the loop through a [NoteRecorder], never confirmed. */
     data object TakeNote : VoiceCommand
     /** #1911: stop and save the note being recorded. */
@@ -281,6 +283,9 @@ object VoiceDialogue {
 
     private const val NOTE_MAX_CHARS = 400
 
+    /** #1909: the spoken answer to "what is in my library". */
+    fun libraryTurn(books: List<VoiceBook>): VoiceTurn = VoiceTurn.Say("")
+
     /** Slice 5: the spoken answer to "read my last note"; a question, so never confirmed. */
     fun noteTurn(note: VoiceNote?): VoiceTurn {
         if (note == null) return VoiceTurn.Say("You have no notes yet.")
@@ -345,7 +350,7 @@ object VoiceDialogue {
         VoiceCommand.PlayFeed -> "Play your feed. Say yes."
         is VoiceCommand.PlayTitle -> "Play ${c.title}. Say yes."
         VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
-        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
     }
 
     /** The resume repeat-back, naming the book when its title is known so a stale record is caught before the yes. */
@@ -372,7 +377,7 @@ object VoiceDialogue {
         VoiceCommand.PlayFeed -> "Playing your feed."
         is VoiceCommand.PlayTitle -> "Playing ${c.title}."
         VoiceCommand.ResumeLast -> "Continuing where you left off."
-        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
     }
 
     private fun fmt(s: Float): String = if (s == s.toInt().toFloat()) s.toInt().toString() else "%.2f".format(s).trimEnd('0')
