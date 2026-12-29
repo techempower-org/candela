@@ -2,6 +2,8 @@ package `in`.jphe.storyvox.feature.notes.record
 
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 /** The mic foreground service around a take: [start] before the recorder opens, [stop] once it is closed or failed. */
 interface MicForeground {
@@ -40,41 +42,81 @@ class NoteRecording(
     private val micGranted: () -> Boolean,
     private val newId: () -> String = { UUID.randomUUID().toString() },
 ) {
-    fun voiceOwns(): Boolean = false
+    @Volatile private var voiceFile: File? = null
 
+    /** True when the voice side holds the take that is recording now (it started it, or claimed one already under way). */
+    fun voiceOwns(): Boolean {
+        val mine = voiceFile ?: return false
+        return capture.isRecording && capture.currentOutput == mine
+    }
+
+    /** True when a recording is under way afterwards (already one counts, and the voice side then holds it). */
     fun start(): Boolean {
-        if (capture.isRecording) return true
+        if (capture.isRecording) {
+            voiceFile = capture.currentOutput
+            return true
+        }
         if (!micGranted()) return false
         val file = File(recordingsDir, "${newId()}.m4a")
+        var opened = false
         try {
             foreground.start()
+            opened = try { capture.start(file) } catch (e: Exception) { false }
         } catch (e: Exception) {
-            runCatching { foreground.stop() }
-            return false
+            opened = false
+        } finally {
+            // whatever happened, an Error included: a service with no recorder behind it is stopped again
+            if (!opened) runCatching { foreground.stop() }
         }
-        val started = try { capture.start(file) } catch (e: Exception) { false }
-        if (!started) {
-            runCatching { foreground.stop() }
-            return false
-        }
-        return true
+        if (opened) voiceFile = file
+        return opened
     }
 
+    /**
+     * Stops, then stores the take as a note. The service is stopped on every path. The store runs to the end even if
+     * the caller is cancelled (the take is already closed), and a store that fails is [SaveOutcome.Failed].
+     */
     suspend fun stopAndSave(): SaveOutcome {
-        if (!capture.isRecording) return SaveOutcome.NothingRecorded
+        if (!capture.isRecording) {
+            runCatching { foreground.stop() }
+            return SaveOutcome.NothingRecorded
+        }
+        // the file is read BEFORE stop(), which clears it; the note id is its name, so it survives a lost instance
         val file = capture.currentOutput
-        val durationMs = try { capture.stop() } catch (e: Exception) { -1L }
-        runCatching { foreground.stop() }
+        val durationMs = try {
+            capture.stop()
+        } catch (e: Exception) {
+            -1L
+        } finally {
+            runCatching { foreground.stop() }
+        }
+        voiceFile = null
         val noteId = file?.nameWithoutExtension
-        if (durationMs < 0L || file == null || noteId == null) return SaveOutcome.NothingRecorded
-        store.saveRecorded(noteId, file.absolutePath, durationMs)
-        return SaveOutcome.Saved
+        if (durationMs < 0L || file == null || noteId == null) return SaveOutcome.Failed
+        return withContext(NonCancellable) {
+            try {
+                store.saveRecorded(noteId, file.absolutePath, durationMs)
+                SaveOutcome.Saved
+            } catch (e: Exception) {
+                SaveOutcome.Failed
+            }
+        }
     }
 
+    /** Abandons the take without saving anything. */
     fun discard() {
+        voiceFile = null
         runCatching { capture.discard() }
         runCatching { foreground.stop() }
     }
 
-    fun abandonScreenTake(): Boolean = false
+    /**
+     * The Record screen was torn down: drops a take that is recording and was NOT started or claimed by voice (a screen
+     * take with no screen is a mic service running with no UI); leaves a voice take alone. True when it dropped one.
+     */
+    fun abandonScreenTake(): Boolean {
+        if (!capture.isRecording || voiceOwns()) return false
+        discard()
+        return true
+    }
 }

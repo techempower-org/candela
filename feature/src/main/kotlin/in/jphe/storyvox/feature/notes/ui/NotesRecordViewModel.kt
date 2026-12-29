@@ -12,6 +12,7 @@ import `in`.jphe.storyvox.data.notes.NoteEntity
 import `in`.jphe.storyvox.data.notes.NotesRepository
 import `in`.jphe.storyvox.data.notes.TranscriptionStatus
 import `in`.jphe.storyvox.feature.notes.record.AudioRecorder
+import `in`.jphe.storyvox.feature.notes.record.NoteRecording
 import `in`.jphe.storyvox.feature.notes.record.RecordingService
 import `in`.jphe.storyvox.playback.transcribe.offline.TranscriptionScheduler
 import java.io.File
@@ -72,6 +73,7 @@ class NotesRecordViewModel @Inject constructor(
     private val notesRepository: NotesRepository,
     private val transcriptionScheduler: TranscriptionScheduler,
     @Named(NotesRepository.RECORDINGS_DIR_QUALIFIER) private val recordingsDir: File,
+    private val noteRecording: NoteRecording,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(RecordUiState())
@@ -217,10 +219,9 @@ class NotesRecordViewModel @Inject constructor(
         // If the screen is torn down (not merely rotated) mid-take, abandon it —
         // don't leave a mic FGS running with no UI. (Rotation recreates the VM
         // synchronously, so isRecording re-attaches in init before this matters.)
-        if (audioRecorder.isRecording) {
-            audioRecorder.discard()
-            stopFgs()
-        }
+        // A take the voice command started or claimed is not the screen's to drop (#1911): leaving the screen must not
+        // delete it and stop the service under a later "done".
+        noteRecording.abandonScreenTake()
         super.onCleared()
     }
 

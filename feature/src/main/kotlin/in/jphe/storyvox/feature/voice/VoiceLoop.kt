@@ -153,7 +153,18 @@ class VoiceLoop(
                 return
             }
             if (noteCmd == VoiceCommand.StopNote) {
-                hands.speak(if (recorderStep { noteRecorder.stop() }) VoiceDialogue.NOTE_SAVED else VoiceDialogue.NOTE_NONE_ACTIVE)
+                val line = try {
+                    if (noteRecorder.stop()) VoiceDialogue.NOTE_SAVED else VoiceDialogue.NOTE_NONE_ACTIVE
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: NoteSaveFailedException) {
+                    onActError(e)
+                    VoiceDialogue.NOTE_SAVE_FAILED
+                } catch (e: Exception) {
+                    onActError(e)
+                    VoiceDialogue.NOTE_NONE_ACTIVE
+                }
+                hands.speak(line)
                 return
             }
             val noteQ = VoiceCommandParser.noteQuery(heard)
