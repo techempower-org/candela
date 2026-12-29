@@ -278,7 +278,7 @@ object VoiceDialogue {
     fun failed(c: VoiceCommand): String = when (c) {
         VoiceCommand.PlayFeed -> "Your feed is empty."
         is VoiceCommand.PlayTitle -> "Sorry, I could not play ${c.title}."
-        is VoiceCommand.AddToLibrary -> "I could not add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
+        is VoiceCommand.AddToLibrary -> "I could not add ${c.title} to your library."
         VoiceCommand.ResumeLast -> "I could not find anything to continue."
         else -> FAILED
     }
