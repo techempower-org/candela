@@ -34,6 +34,8 @@ interface VoiceHands {
     /** True when the command took effect; false when it could not (e.g. a briefing with nothing to play). */
     suspend fun perform(command: VoiceCommand): Boolean
     suspend fun speak(text: String)
+    /** Like [speak], but false when the speech could not start (no voice, no engine); true by default. */
+    suspend fun speakChecked(text: String): Boolean { speak(text); return true }
     /** The newest note, or null when there are none. */
     suspend fun lastNote(): VoiceNote? = null
     /** Notes whose title, body or transcript contains [query], newest first; none by default. */
@@ -141,12 +143,36 @@ class VoiceLoop(
             if (noteCmd == VoiceCommand.TakeNote) {
                 if (recorderStep { noteRecorder.start() }) {
                     leaveAlone = true   // a book playing over a recording would be recorded: the narration stays paused
-                    hands.speak(VoiceDialogue.NOTE_RECORDING)
+                    var announced = false
+                    try {
+                        announced = hands.speakChecked(VoiceDialogue.NOTE_RECORDING)
+                    } catch (t: Throwable) {
+                        // a recording the user was never told about must not run on: drop it, let the book resume, and fail as it did
+                        leaveAlone = false
+                        withContext(NonCancellable) { try { noteRecorder.cancel() } catch (e: Exception) { onActError(e) } }
+                        throw t
+                    }
+                    if (!announced) {
+                        // speech could not start (no voice, no engine) and returned normally: the user was not told either
+                        leaveAlone = false
+                        withContext(NonCancellable) { try { noteRecorder.cancel() } catch (e: Exception) { onActError(e) } }
+                    }
                 } else hands.speak(VoiceDialogue.NOTE_NOT_STARTED)
                 return
             }
             if (noteCmd == VoiceCommand.StopNote) {
-                hands.speak(if (recorderStep { noteRecorder.stop() }) VoiceDialogue.NOTE_SAVED else VoiceDialogue.NOTE_NONE_ACTIVE)
+                val line = try {
+                    if (noteRecorder.stop()) VoiceDialogue.NOTE_SAVED else VoiceDialogue.NOTE_NONE_ACTIVE
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: NoteSaveFailedException) {
+                    onActError(e)
+                    VoiceDialogue.NOTE_SAVE_FAILED
+                } catch (e: Exception) {
+                    onActError(e)
+                    VoiceDialogue.NOTE_NONE_ACTIVE
+                }
+                hands.speak(line)
                 return
             }
             val noteQ = VoiceCommandParser.noteQuery(heard)
