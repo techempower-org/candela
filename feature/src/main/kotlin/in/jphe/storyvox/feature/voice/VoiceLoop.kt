@@ -139,6 +139,9 @@ class VoiceLoop(
                 hands.speak(if (ready) VoiceDialogue.MODEL_READY else VoiceDialogue.MODEL_FAILED)
                 return
             }
+            // a take that stopped itself at its time limit is told once, before the mic opens (#1911)
+            val capNotice = try { noteRecorder.capNotice() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
+            if (capNotice != null) hands.speak(VoiceDialogue.capNoticeLine(capNotice))
             val heard = ears.listenOnce()
             // #1911: a note is recorded or saved only through the recorder, and the pass says so only after it took effect
             val noteCmd = if (heard != null) VoiceCommandParser.parse(heard) else null

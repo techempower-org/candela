@@ -14,4 +14,10 @@ class AudioNoteRecorder(private val recording: NoteRecording) : NoteRecorder {
     }
 
     override suspend fun cancel() = recording.cancelVoiceTake()
+
+    override suspend fun capNotice(): NoteCapNotice? = when (recording.takeCapNotice()) {
+        SaveOutcome.Saved -> NoteCapNotice.Saved
+        SaveOutcome.Failed -> NoteCapNotice.SaveFailed
+        else -> null
+    }
 }

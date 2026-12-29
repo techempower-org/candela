@@ -2,7 +2,13 @@ package `in`.jphe.storyvox.feature.notes.record
 
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** The mic foreground service around a take: [start] before the recorder opens, [stop] once it is closed or failed. */
@@ -41,10 +47,19 @@ class NoteRecording(
     private val recordingsDir: File,
     private val micGranted: () -> Boolean,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** Runs the time limit of a voice-held take; null means no limit (the Record screen's own takes never have one). */
+    private val scope: CoroutineScope? = null,
+    /** How long a voice-held take may run with no "done" before it is stopped and saved. */
+    private val capMs: Long = DEFAULT_CAP_MS,
 ) {
     @Volatile private var voiceFile: File? = null
     /** The take THIS side opened (not one it claimed from the screen): the only one a voice cancel may delete. */
     @Volatile private var voiceStartedFile: File? = null
+    private var capJob: Job? = null
+    private val stopLock = Mutex()
+    @Volatile private var capNotice: SaveOutcome? = null
+    /** True while a limit stop is under way: cancelling the timer then must not cut it short. */
+    @Volatile private var capRunning = false
 
     /** True when the voice side holds the take that is recording now (it started it, or claimed one already under way). */
     fun voiceOwns(): Boolean {
@@ -61,6 +76,7 @@ class NoteRecording(
                 if (capture.isPaused) return false
             }
             voiceFile = capture.currentOutput
+            if (capJob?.isActive != true) scheduleCap()
             return true
         }
         if (!micGranted()) return false
@@ -78,6 +94,7 @@ class NoteRecording(
         if (opened) {
             voiceFile = file
             voiceStartedFile = file
+            scheduleCap()
         }
         return opened
     }
@@ -87,6 +104,47 @@ class NoteRecording(
      * the caller is cancelled (the take is already closed), and a store that fails is [SaveOutcome.Failed].
      */
     suspend fun stopAndSave(): SaveOutcome {
+        // from here the take is being closed by hand: the limit must not fire into it (a limit already running is waited for)
+        cancelCap()
+        return stopLock.withLock { stopAndSaveLocked() }
+    }
+
+    /** The notice of a limit stop for the next voice pass to say, once: null when none happened since the last call. */
+    fun takeCapNotice(): SaveOutcome? {
+        val n = capNotice
+        capNotice = null
+        return n
+    }
+
+    private fun scheduleCap() {
+        val s = scope ?: return
+        capJob?.cancel()
+        capJob = s.launch {
+            delay(capMs)
+            capStop()
+        }
+    }
+
+    private fun cancelCap() {
+        if (!capRunning) capJob?.cancel()
+        capJob = null
+    }
+
+    /** The limit was reached with no "done": stop and save the take, and keep a notice for the next pass. */
+    private suspend fun capStop() {
+        capRunning = true
+        try {
+            val outcome = stopLock.withLock {
+                // only a take the voice side still holds; one that ended or was handed back to the screen is left alone
+                if (!capture.isRecording || !voiceOwns()) SaveOutcome.NothingRecorded else stopAndSaveLocked()
+            }
+            if (outcome != SaveOutcome.NothingRecorded) capNotice = outcome
+        } finally {
+            capRunning = false
+        }
+    }
+
+    private suspend fun stopAndSaveLocked(): SaveOutcome {
         if (!capture.isRecording) {
             runCatching { foreground.stop() }
             return SaveOutcome.NothingRecorded
@@ -116,6 +174,7 @@ class NoteRecording(
 
     /** Abandons the take without saving anything. */
     fun discard() {
+        cancelCap()
         voiceFile = null
         voiceStartedFile = null
         runCatching { capture.discard() }
@@ -127,6 +186,7 @@ class NoteRecording(
      * releases the claim on one it took over from the Record screen, which goes on recording there.
      */
     fun cancelVoiceTake() {
+        cancelCap()
         val started = voiceStartedFile
         voiceFile = null
         voiceStartedFile = null
@@ -143,6 +203,9 @@ class NoteRecording(
         return true
     }
 }
+
+/** How long a voice-held take may run with no "done" (10 minutes); a later setting replaces this value. */
+const val DEFAULT_CAP_MS: Long = 10 * 60 * 1000L
 
 /**
  * The [NoteStore] over the two real steps: the note row, then its transcription job. The row is the note: a job that

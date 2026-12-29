@@ -18,6 +18,9 @@ import `in`.jphe.storyvox.feature.voice.AudioNoteRecorder
 import `in`.jphe.storyvox.feature.voice.NoteRecorder
 import `in`.jphe.storyvox.playback.transcribe.offline.TranscriptionScheduler
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import javax.inject.Named
 import javax.inject.Singleton
 
@@ -60,6 +63,7 @@ object NotesRecordingModule {
             onEnqueueFailed = { Log.w("NotesRecording", "transcription job not queued: ${it::class.java.simpleName}") },
         ),
         recordingsDir = recordingsDir,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         micGranted = {
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         },

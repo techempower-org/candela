@@ -335,6 +335,11 @@ object VoiceDialogue {
     const val NOTE_SAVED = "Note saved."
     const val NOTE_NONE_ACTIVE = "No note is being recorded."
     const val NOTE_SAVE_FAILED = "I could not save that note."
+    const val NOTE_CAP_SAVED = "Your last note reached its time limit and was saved."
+    const val NOTE_CAP_FAILED = "Your last note reached its time limit but could not be saved."
+
+    /** The line for a take that stopped itself at its time limit. */
+    fun capNoticeLine(n: NoteCapNotice): String = if (n == NoteCapNotice.Saved) NOTE_CAP_SAVED else NOTE_CAP_FAILED
     /** What [hear] answers to a note command: only the loop, through a [NoteRecorder], may start or stop a recording. */
     const val NOTE_VIA_LOOP_ONLY = "I cannot take notes from here."
     fun noFacts() = VoicePlayerFacts()

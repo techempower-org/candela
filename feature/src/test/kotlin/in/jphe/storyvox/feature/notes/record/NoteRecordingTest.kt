@@ -1,19 +1,28 @@
 package `in`.jphe.storyvox.feature.notes.record
 
 import `in`.jphe.storyvox.feature.voice.AudioNoteRecorder
+import `in`.jphe.storyvox.feature.voice.NoteCapNotice
 import `in`.jphe.storyvox.feature.voice.NoteSaveFailedException
 import java.io.File
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
 /** #1911: starting, saving and abandoning a note recording by voice, over fakes of the recorder, the service and the store. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class NoteRecordingTest {
     private val log = mutableListOf<String>()
 
@@ -64,11 +73,12 @@ class NoteRecordingTest {
         override fun stop() { log += "fg.stop" }
     }
 
-    private inner class FakeStore(val throwOnSave: Boolean = false, val yieldFirst: Boolean = false) : NoteStore {
+    private inner class FakeStore(val throwOnSave: Boolean = false, val yieldFirst: Boolean = false, val delayMs: Long = 0L) : NoteStore {
         val saved = mutableListOf<Triple<String, String, Long>>()
         override suspend fun saveRecorded(noteId: String, audioPath: String, durationMs: Long) {
             log += "store"
             if (yieldFirst) yield()
+            if (delayMs > 0L) delay(delayMs)
             if (throwOnSave) throw IllegalStateException("db")
             saved += Triple(noteId, audioPath, durationMs)
         }
@@ -79,7 +89,9 @@ class NoteRecordingTest {
         fg: MicForeground = FakeForeground(),
         store: NoteStore = FakeStore(),
         granted: Boolean = true,
-    ) = NoteRecording(capture, fg, store, File("/rec"), { granted }, { "n1" })
+        scope: CoroutineScope? = null,
+        capMs: Long = 1_000L,
+    ) = NoteRecording(capture, fg, store, File("/rec"), { granted }, { "n1" }, scope, capMs)
 
     @Test fun `with the permission a recording starts, service first, into the recordings dir`() {
         assertTrue(rec().start())
@@ -326,5 +338,142 @@ class NoteRecordingTest {
         r.start()
         assertEquals(SaveOutcome.Failed, r.stopAndSave())
         assertFalse(log.contains("enqueue"))
+    }
+
+    @Test fun `a voice take with no done is stopped and saved at the limit, the service stopped, a notice kept once`() = runTest {
+        val store = FakeStore()
+        val r = rec(store = store, scope = backgroundScope, capMs = 1_000L)
+        r.start()
+        log.clear()
+        advanceTimeBy(999)
+        runCurrent()
+        assertEquals(emptyList<String>(), log)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf("capture.stop", "fg.stop", "store"), log)
+        assertEquals(1, store.saved.size)
+        assertEquals(SaveOutcome.Saved, r.takeCapNotice())
+        assertNull(r.takeCapNotice())
+        assertFalse(r.voiceOwns())
+    }
+
+    @Test fun `done before the limit means the limit never fires`() = runTest {
+        val store = FakeStore()
+        val r = rec(store = store, scope = backgroundScope, capMs = 1_000L)
+        r.start()
+        advanceTimeBy(500)
+        assertEquals(SaveOutcome.Saved, r.stopAndSave())
+        log.clear()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(emptyList<String>(), log)
+        assertEquals(1, store.saved.size)
+        assertNull(r.takeCapNotice())
+    }
+
+    @Test fun `a take the screen started has no limit`() = runTest {
+        val capture = FakeCapture()
+        val r = rec(capture = capture, scope = backgroundScope, capMs = 1_000L)
+        capture.startFromScreen(File("/rec/screen.m4a"))
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(emptyList<String>(), log)
+        assertTrue(capture.isRecording)
+    }
+
+    @Test fun `a screen take claimed after a done gets its own limit, not the finished take's old deadline`() = runTest {
+        val capture = FakeCapture()
+        val store = FakeStore()
+        val r = rec(capture = capture, store = store, scope = backgroundScope, capMs = 1_000L)
+        r.start()
+        advanceTimeBy(600)
+        assertEquals(SaveOutcome.Saved, r.stopAndSave())
+        capture.startFromScreen(File("/rec/screen.m4a"))
+        assertTrue(r.start())            // claimed at 600 ms: its limit is 1600 ms
+        log.clear()
+        advanceTimeBy(400)               // 1000 ms, the finished take's old deadline
+        runCurrent()
+        assertEquals(emptyList<String>(), log)
+        assertTrue(capture.isRecording)
+        advanceTimeBy(599)               // 1599 ms
+        runCurrent()
+        assertEquals(emptyList<String>(), log)
+        advanceTimeBy(1)                 // 1600 ms: claim time + cap
+        runCurrent()
+        assertEquals(listOf("capture.stop", "fg.stop", "store"), log)
+        assertEquals(2, store.saved.size)
+    }
+
+    @Test fun `a screen take the voice side claimed gets the limit`() = runTest {
+        val capture = FakeCapture()
+        val store = FakeStore()
+        val r = rec(capture = capture, store = store, scope = backgroundScope, capMs = 1_000L)
+        capture.startFromScreen(File("/rec/screen.m4a"))
+        assertTrue(r.start())
+        log.clear()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(listOf("capture.stop", "fg.stop", "store"), log)
+    }
+
+    @Test fun `a limit stop whose save fails leaves a failed notice`() = runTest {
+        val r = rec(store = FakeStore(throwOnSave = true), scope = backgroundScope, capMs = 1_000L)
+        r.start()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(SaveOutcome.Failed, r.takeCapNotice())
+    }
+
+    @Test fun `a limit reached while done is already saving does not save twice`() = runTest {
+        val store = FakeStore(delayMs = 5_000L)
+        val r = rec(store = store, scope = backgroundScope, capMs = 1_000L)
+        r.start()
+        var outcome: SaveOutcome? = null
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { outcome = r.stopAndSave() }   // runs to the store's wait
+        advanceTimeBy(10_000)
+        runCurrent()
+        job.join()
+        assertEquals(SaveOutcome.Saved, outcome)
+        assertEquals(1, store.saved.size)
+        assertEquals(1, log.count { it == "capture.stop" })
+        assertNull(r.takeCapNotice())
+    }
+
+    @Test fun `done arriving while the limit is already saving waits and does not save twice`() = runTest {
+        val store = FakeStore(delayMs = 5_000L)
+        val r = rec(store = store, scope = backgroundScope, capMs = 1_000L)
+        r.start()
+        advanceTimeBy(1_000)
+        runCurrent()   // the limit fires and is waiting in the store
+        var second: SaveOutcome? = null
+        val job = launch { second = r.stopAndSave() }
+        advanceTimeBy(10_000)
+        runCurrent()
+        job.join()
+        assertEquals(SaveOutcome.NothingRecorded, second)
+        assertEquals(1, store.saved.size)
+        assertEquals(1, log.count { it == "capture.stop" })
+        assertEquals(SaveOutcome.Saved, r.takeCapNotice())
+    }
+
+    @Test fun `cancelling the voice take cancels its limit`() = runTest {
+        val r = rec(scope = backgroundScope, capMs = 1_000L)
+        r.start()
+        r.cancelVoiceTake()
+        log.clear()
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(emptyList<String>(), log)
+        assertNull(r.takeCapNotice())
+    }
+
+    @Test fun `the voice recorder hands the limit notice on, once`() = runTest {
+        val r = rec(scope = backgroundScope, capMs = 1_000L)
+        r.start()
+        advanceTimeBy(1_000)
+        runCurrent()
+        val v = AudioNoteRecorder(r)
+        assertEquals(NoteCapNotice.Saved, v.capNotice())
+        assertNull(v.capNotice())
     }
 }
