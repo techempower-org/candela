@@ -146,7 +146,7 @@ class VoiceLoop(
                     } catch (t: Throwable) {
                         // a recording the user was never told about must not run on: drop it, let the book resume, and fail as it did
                         leaveAlone = false
-                        Unit
+                        withContext(NonCancellable) { try { noteRecorder.cancel() } catch (e: Exception) { onActError(e) } }
                         throw t
                     }
                 } else hands.speak(VoiceDialogue.NOTE_NOT_STARTED)

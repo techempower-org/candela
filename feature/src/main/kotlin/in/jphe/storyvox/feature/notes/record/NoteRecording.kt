@@ -30,6 +30,7 @@ class NoteRecording(
     /** True when a recording is under way afterwards (already one counts). */
     fun start(): Boolean {
         if (capture.isRecording) return true
+        if (!micGranted()) return false
         val file = File(recordingsDir, "${newId()}.m4a")
         try {
             foreground.start()
@@ -51,6 +52,7 @@ class NoteRecording(
         // the file is read BEFORE stop(), which clears it; the note id is its name, so it survives a lost instance
         val file = capture.currentOutput
         val durationMs = try { capture.stop() } catch (e: Exception) { -1L }
+        runCatching { foreground.stop() }
         val noteId = file?.nameWithoutExtension
         if (durationMs < 0L || file == null || noteId == null) return false
         store.saveRecorded(noteId, file.absolutePath, durationMs)
