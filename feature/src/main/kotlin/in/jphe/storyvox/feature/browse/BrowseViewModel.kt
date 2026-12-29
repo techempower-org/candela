@@ -359,9 +359,6 @@ class BrowseViewModel @Inject constructor(
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** A paginator with the source it was built for: Browse's own source id moves before the paginator does (#1871). */
-    private class TaggedPaginator(val sourceId: String, val paginator: BrowsePaginator)
-
     private val taggedPaginator: StateFlow<TaggedPaginator?> = run {
         val baseTuple = combine(
             _sourceId,
@@ -410,7 +407,7 @@ class BrowseViewModel @Inject constructor(
                 signedInAs = authRepo.sessionState(SourceIds.ROYAL_ROAD).map { (it as? SessionState.Authenticated)?.cookieHeader },
                 sourceId = { _sourceId.value },
                 paginatorSource = { taggedPaginator.value?.sourceId },
-            ).collect { refresh() }
+            ).collect { royalRoadPaginatorToRefresh(taggedPaginator.value)?.let { refresh(it) } }
         }
         viewModelScope.launch {
             githubSignedIn.collectLatest { signedIn ->
@@ -690,7 +687,10 @@ class BrowseViewModel @Inject constructor(
      *  changes, so refresh has to push `loadNext()` itself. No-op when
      *  no paginator is active (e.g. Search tab with empty query). */
     fun refresh() {
-        val p = paginator.value ?: return
+        refresh(paginator.value ?: return)
+    }
+
+    private fun refresh(p: BrowsePaginator) {
         viewModelScope.launch {
             _isRefreshing.value = true
             try {
@@ -876,6 +876,16 @@ internal fun showRoyalRoadSignInCta(
  * paginator that arrives after the session change is new and loads by itself. The cookie is never logged. When the legacy flag was false, the same sign-in also rebuilds the paginator,
  * so at most one extra fetch follows; that is accepted, a refresh is cheap and a missed one leaves the prompt stuck.
  */
+/** A paginator with the source it was built for: Browse's own source id moves before the paginator does (#1871). */
+internal class TaggedPaginator(val sourceId: String, val paginator: BrowsePaginator)
+
+/**
+ * The paginator a Royal Road sign-in refresh acts on: the CURRENT one, and only when it was built for Royal Road. The
+ * refresh has to act on this tagged paginator itself, not on the separately derived `paginator` value, which lags it
+ * by one hop after a rebuild (#1871).
+ */
+internal fun royalRoadPaginatorToRefresh(current: TaggedPaginator?): BrowsePaginator? = current?.paginator
+
 internal fun royalRoadSignInRefreshes(
     signedInAs: Flow<String?>,
     sourceId: () -> String,

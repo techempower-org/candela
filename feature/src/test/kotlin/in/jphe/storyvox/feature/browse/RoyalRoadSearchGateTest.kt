@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import `in`.jphe.storyvox.feature.api.BrowsePaginator
+import `in`.jphe.storyvox.feature.api.UiFiction
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -129,6 +132,31 @@ class RoyalRoadSearchGateTest {
 
     @Test fun `a sign-in before any paginator exists refreshes nothing`() = runTest {
         assertEquals(0, refreshes(null, "a", paginator = null))
+    }
+
+    // --- which paginator the refresh acts on (#1871 r5) ---
+
+    private class NoopPaginator : BrowsePaginator {
+        override val items = flowOf(emptyList<UiFiction>())
+        override val isLoading = flowOf(false)
+        override val isAppending = flowOf(false)
+        override val hasMore = flowOf(false)
+        override val error = flowOf<String?>(null)
+        override suspend fun loadNext() = Unit
+        override suspend fun refresh() = Unit
+    }
+
+    @Test fun `the refresh acts on the Royal Road paginator itself`() {
+        val rr = NoopPaginator()
+        assertSame(rr, royalRoadPaginatorToRefresh(TaggedPaginator(SourceIds.ROYAL_ROAD, rr)))
+    }
+
+    @Test fun `a paginator built for another source is never refreshed`() {
+        assertNull(royalRoadPaginatorToRefresh(TaggedPaginator(SourceIds.AO3, NoopPaginator())))
+    }
+
+    @Test fun `no paginator yet means nothing to refresh`() {
+        assertNull(royalRoadPaginatorToRefresh(null))
     }
 
     @Test fun `already signed in at the start refreshes nothing`() = runTest { assertEquals(0, refreshes("a")) }
