@@ -99,6 +99,7 @@ class PlayerVoiceHands @Inject constructor(
             chapterTitle = s.chapterTitle.ifBlank { null },
             isPlaying = s.isPlaying,
             speed = s.speed,
+            fictionId = s.fictionId,
         )
     }
 
@@ -176,6 +177,8 @@ class PlayerVoiceHands @Inject constructor(
                 }.getOrDefault(emptyList())
                 ok = briefingQueue.startWith(items = FeedLogic.queue(rows), startIndex = 0, advanceOnChapterDone = true)
             }
+            VoiceCommand.AddThis -> ok = false   // hear() turns it into AddToLibrary; never performed as is
+            is VoiceCommand.AddToLibrary -> fictions.addToLibrary(command.fictionId)
             is VoiceCommand.PlayTitle -> {
                 var t = resolver.targetForBook(command.fictionId)
                 // a book found by search has a row but no chapters yet: fetch its detail once, then ask again

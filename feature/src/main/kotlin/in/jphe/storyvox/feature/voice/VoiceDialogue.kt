@@ -36,6 +36,10 @@ sealed interface VoiceCommand {
     data object PlayFeed : VoiceCommand
     /** #1908: continue the last-played book where it was left (a book that is not loaded). */
     data object ResumeLast : VoiceCommand
+    /** #1909: "add this to my library", as heard; [VoiceDialogue.hear] turns it into [AddToLibrary] for the book playing. */
+    data object AddThis : VoiceCommand
+    /** #1909: put this book in the library. */
+    data class AddToLibrary(val fictionId: String, val title: String) : VoiceCommand
     /** Slice 3: play a library book picked by title. */
     data class PlayTitle(val fictionId: String, val title: String) : VoiceCommand
 }
@@ -80,6 +84,8 @@ data class VoicePlayerFacts(
     val chapterTitle: String? = null,
     val isPlaying: Boolean = false,
     val speed: Float = 1f,
+    /** The loaded book's id, or null when none is loaded. */
+    val fictionId: String? = null,
 )
 
 /** The loop's answer to one utterance. */
@@ -263,6 +269,7 @@ object VoiceDialogue {
     fun failed(c: VoiceCommand): String = when (c) {
         VoiceCommand.PlayFeed -> "Your feed is empty."
         is VoiceCommand.PlayTitle -> "Sorry, I could not play ${c.title}."
+        is VoiceCommand.AddToLibrary -> "I could not add ${c.title} to your library."
         VoiceCommand.ResumeLast -> "I could not find anything to continue."
         else -> FAILED
     }
@@ -344,6 +351,8 @@ object VoiceDialogue {
         VoiceCommand.StopBriefing -> "Stop the briefing. Say yes."
         VoiceCommand.PlayFeed -> "Play your feed. Say yes."
         is VoiceCommand.PlayTitle -> "Play ${c.title}. Say yes."
+        is VoiceCommand.AddToLibrary -> "Add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library. Say yes."
+        VoiceCommand.AddThis -> error("AddThis is turned into AddToLibrary by hear")
         VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
     }
@@ -371,6 +380,8 @@ object VoiceDialogue {
         VoiceCommand.StopBriefing -> "Briefing stopped."
         VoiceCommand.PlayFeed -> "Playing your feed."
         is VoiceCommand.PlayTitle -> "Playing ${c.title}."
+        is VoiceCommand.AddToLibrary -> "Added ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
+        VoiceCommand.AddThis -> ""
         VoiceCommand.ResumeLast -> "Continuing where you left off."
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
     }
