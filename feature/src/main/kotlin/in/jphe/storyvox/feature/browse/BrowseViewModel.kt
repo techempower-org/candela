@@ -406,7 +406,6 @@ class BrowseViewModel @Inject constructor(
             royalRoadSignInRefreshes(
                 signedInAs = authRepo.sessionState(SourceIds.ROYAL_ROAD).map { (it as? SessionState.Authenticated)?.cookieHeader },
                 sourceId = { _sourceId.value },
-                paginatorSource = { taggedPaginator.value?.sourceId },
             ).collect { royalRoadPaginatorToRefresh(taggedPaginator.value)?.let { refresh(it) } }
         }
         viewModelScope.launch {
@@ -871,9 +870,8 @@ internal fun showRoyalRoadSignInCta(
  * legacy case: the old session had no auth row, the signed-in Boolean stays true, so a Boolean change cannot see a
  * sign-in), while Browse is on the Royal Road source (#1871). [signedInAs] is the session's cookie, or null when not
  * signed in; the same cookie with its metadata filled in later is not a sign-in. The first value is only the starting state.
- * [paginatorSource] is the source the CURRENT paginator was built for: Browse's own source id changes before its
- * paginator does, and a refresh then would reload the previous source's listing. Skipping is safe: the Royal Road
- * paginator that arrives after the session change is new and loads by itself. The cookie is never logged. When the legacy flag was false, the same sign-in also rebuilds the paginator,
+ * Which paginator the refresh then acts on is [royalRoadPaginatorToRefresh]'s call (Browse's own source id changes before its
+ * paginator does). The cookie is never logged. When the legacy flag was false, the same sign-in also rebuilds the paginator,
  * so at most one extra fetch follows; that is accepted, a refresh is cheap and a missed one leaves the prompt stuck.
  */
 /** A paginator with the source it was built for: Browse's own source id moves before the paginator does (#1871). */
@@ -890,12 +888,11 @@ internal fun royalRoadPaginatorToRefresh(current: TaggedPaginator?): BrowsePagin
 internal fun royalRoadSignInRefreshes(
     signedInAs: Flow<String?>,
     sourceId: () -> String,
-    paginatorSource: () -> String? = { SourceIds.ROYAL_ROAD },
 ): Flow<Unit> = flow {
     var seen = false
     var was: String? = null
     signedInAs.distinctUntilChanged().collect { now ->
-        if (shouldRefreshAfterRoyalRoadSignIn(seen, was, now, sourceId()) && paginatorSource() == SourceIds.ROYAL_ROAD) emit(Unit)
+        if (shouldRefreshAfterRoyalRoadSignIn(seen, was, now, sourceId())) emit(Unit)
         seen = true
         was = now
     }
