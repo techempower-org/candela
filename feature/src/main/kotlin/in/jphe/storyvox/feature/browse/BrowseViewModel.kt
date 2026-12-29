@@ -359,7 +359,10 @@ class BrowseViewModel @Inject constructor(
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val paginator: StateFlow<BrowsePaginator?> = run {
+    /** A paginator with the source it was built for: Browse's own source id moves before the paginator does (#1871). */
+    private class TaggedPaginator(val sourceId: String, val paginator: BrowsePaginator)
+
+    private val taggedPaginator: StateFlow<TaggedPaginator?> = run {
         val baseTuple = combine(
             _sourceId,
             _tab,
@@ -391,9 +394,12 @@ class BrowseViewModel @Inject constructor(
             }
         }
             .distinctUntilChanged()
-            .map { triple -> triple?.let { (source, sourceId, _) -> repo.paginator(source, sourceId) } }
+            .map { triple -> triple?.let { (source, sourceId, _) -> TaggedPaginator(sourceId, repo.paginator(source, sourceId)) } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     }
+
+    private val paginator: StateFlow<BrowsePaginator?> =
+        taggedPaginator.map { it?.paginator }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {
         viewModelScope.launch {
@@ -403,6 +409,7 @@ class BrowseViewModel @Inject constructor(
             royalRoadSignInRefreshes(
                 signedInAs = authRepo.sessionState(SourceIds.ROYAL_ROAD).map { (it as? SessionState.Authenticated)?.cookieHeader },
                 sourceId = { _sourceId.value },
+                paginatorSource = { taggedPaginator.value?.sourceId },
             ).collect { refresh() }
         }
         viewModelScope.launch {
@@ -866,7 +873,11 @@ internal fun showRoyalRoadSignInCta(
  * signed in; the same cookie with its metadata filled in later is not a sign-in. The first value is only the starting state. When the legacy flag was false, the same sign-in also rebuilds the paginator,
  * so at most one extra fetch follows; that is accepted, a refresh is cheap and a missed one leaves the prompt stuck.
  */
-internal fun royalRoadSignInRefreshes(signedInAs: Flow<String?>, sourceId: () -> String): Flow<Unit> = flow {
+internal fun royalRoadSignInRefreshes(
+    signedInAs: Flow<String?>,
+    sourceId: () -> String,
+    paginatorSource: () -> String? = { SourceIds.ROYAL_ROAD },
+): Flow<Unit> = flow {
     var seen = false
     var was: String? = null
     signedInAs.distinctUntilChanged().collect { now ->

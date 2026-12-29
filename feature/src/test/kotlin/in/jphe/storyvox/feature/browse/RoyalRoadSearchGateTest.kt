@@ -106,8 +106,12 @@ class RoyalRoadSearchGateTest {
 
     // --- the flow that drives the refresh (#1871 r2): each row is the whole path from sessions to refreshes ---
 
-    private suspend fun refreshes(vararg signedIn: String?, source: String = SourceIds.ROYAL_ROAD): Int =
-        royalRoadSignInRefreshes(signedIn.asFlow(), { source }).toList().size
+    private suspend fun refreshes(
+        vararg signedIn: String?,
+        source: String = SourceIds.ROYAL_ROAD,
+        paginator: String? = SourceIds.ROYAL_ROAD,
+    ): Int =
+        royalRoadSignInRefreshes(signedIn.asFlow(), { source }, { paginator }).toList().size
 
     @Test fun `signing in on Royal Road refreshes once`() = runTest { assertEquals(1, refreshes(null, "a")) }
 
@@ -117,6 +121,14 @@ class RoyalRoadSearchGateTest {
 
     @Test fun `the same cookie with its metadata filled in later refreshes nothing`() = runTest {
         assertEquals(0, refreshes("old", "old"))
+    }
+
+    @Test fun `a sign-in while the shown paginator still belongs to the previous source refreshes nothing`() = runTest {
+        assertEquals(0, refreshes(null, "a", paginator = SourceIds.AO3))
+    }
+
+    @Test fun `a sign-in before any paginator exists refreshes nothing`() = runTest {
+        assertEquals(0, refreshes(null, "a", paginator = null))
     }
 
     @Test fun `already signed in at the start refreshes nothing`() = runTest { assertEquals(0, refreshes("a")) }
