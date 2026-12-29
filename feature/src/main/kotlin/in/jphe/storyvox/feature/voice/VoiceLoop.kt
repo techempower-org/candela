@@ -120,6 +120,13 @@ class VoiceLoop(
     suspend fun runOnce() {
         var wasPlaying = false
         var leaveAlone = false
+        // a take the pass could not announce is dropped; a screen take it had only claimed goes on recording, so the book
+        // stays paused over it (a book resumed there would be recorded) and the pass says so (#1911)
+        suspend fun dropTake(): Boolean = withContext(NonCancellable) {
+            val stillOn = try { noteRecorder.cancel() } catch (e: Exception) { onActError(e); false }
+            if (stillOn) onActError(NoteTakeLeftRecordingException())
+            stillOn
+        }
         suspend fun act(c: VoiceCommand, say: String) {
             // a hands that throws (a database error in a lookup) is a command that did not take effect, never the end of the pass
             val ok = try { hands.perform(c) } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); false }
@@ -155,14 +162,12 @@ class VoiceLoop(
                         announced = hands.speakChecked(VoiceDialogue.NOTE_RECORDING)
                     } catch (t: Throwable) {
                         // a recording the user was never told about must not run on: drop it, let the book resume, and fail as it did
-                        leaveAlone = false
-                        withContext(NonCancellable) { try { noteRecorder.cancel() } catch (e: Exception) { onActError(e) } }
+                        leaveAlone = dropTake()
                         throw t
                     }
                     if (!announced) {
                         // speech could not start (no voice, no engine) and returned normally: the user was not told either
-                        leaveAlone = false
-                        withContext(NonCancellable) { try { noteRecorder.cancel() } catch (e: Exception) { onActError(e) } }
+                        leaveAlone = dropTake()
                     }
                 } else hands.speak(VoiceDialogue.NOTE_NOT_STARTED)
                 return

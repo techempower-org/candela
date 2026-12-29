@@ -90,8 +90,10 @@ class NotesRecordViewModel @Inject constructor(
                 isPaused = audioRecorder.isPaused,
                 elapsedMs = audioRecorder.elapsedMs(),
             )
-            startTicker()
         }
+        // follow the shared recorder for the screen's whole life: a take the voice side starts, stops or drops while
+        // this screen is open shows or clears here (#1911)
+        startTicker()
     }
 
     /** Begin a recording. Caller ([RecordScreen]) guarantees RECORD_AUDIO is granted. */
@@ -108,7 +110,6 @@ class NotesRecordViewModel @Inject constructor(
             return
         }
         _uiState.value = RecordUiState(isRecording = true)
-        startTicker()
     }
 
     fun pause() {
@@ -125,8 +126,6 @@ class NotesRecordViewModel @Inject constructor(
 
     /** Abandon the in-progress take without persisting anything. */
     fun cancel() {
-        ticker?.cancel()
-        ticker = null
         // a take the voice command holds is not the screen's to delete on Back or close (#1911): the screen only stops showing it
         if (audioRecorder.isRecording) {
             noteRecording.abandonScreenTake()
@@ -139,8 +138,6 @@ class NotesRecordViewModel @Inject constructor(
 
     /** The Close button: the user drops what the screen shows, a take the voice command holds included (Back keeps [cancel]). */
     fun close() {
-        ticker?.cancel()
-        ticker = null
         if (audioRecorder.isRecording) {
             noteRecording.closeScreen()
         } else {
@@ -157,8 +154,6 @@ class NotesRecordViewModel @Inject constructor(
      */
     fun stopAndSave() {
         if (_uiState.value.isSaving) return
-        ticker?.cancel()
-        ticker = null
         _uiState.update { it.copy(isRecording = false, isPaused = false, isSaving = true) }
 
         // Capture the file BEFORE stop() (which clears it); derive the id from the
@@ -200,16 +195,22 @@ class NotesRecordViewModel @Inject constructor(
         ticker = viewModelScope.launch {
             while (isActive) {
                 delay(TICK_MS)
-                val paused = audioRecorder.isPaused
-                val amp = if (paused) 0f else AudioRecorder.normalizeAmplitude(audioRecorder.maxAmplitude)
-                val elapsed = audioRecorder.elapsedMs()
-                _uiState.update { s ->
-                    s.copy(
-                        isRecording = true,
-                        isPaused = paused,
-                        elapsedMs = elapsed,
-                        amplitudes = (s.amplitudes + amp).takeLast(MAX_BARS),
-                    )
+                if (audioRecorder.isRecording) {
+                    if (_uiState.value.isSaving) continue
+                    val paused = audioRecorder.isPaused
+                    val amp = if (paused) 0f else AudioRecorder.normalizeAmplitude(audioRecorder.maxAmplitude)
+                    val elapsed = audioRecorder.elapsedMs()
+                    _uiState.update { s ->
+                        s.copy(
+                            isRecording = true,
+                            isPaused = paused,
+                            elapsedMs = elapsed,
+                            amplitudes = (s.amplitudes + amp).takeLast(MAX_BARS),
+                        )
+                    }
+                } else if (_uiState.value.isRecording) {
+                    // the take ended elsewhere (a voice "done", the time limit, a Close): the screen stops showing it
+                    _uiState.value = RecordUiState()
                 }
             }
         }
