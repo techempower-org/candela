@@ -1,6 +1,7 @@
 package `in`.jphe.storyvox.feature.voice
 
 import `in`.jphe.storyvox.data.briefing.BriefingPlanner
+import `in`.jphe.storyvox.data.notes.NoteEntity
 import `in`.jphe.storyvox.data.notes.NotesRepository
 import `in`.jphe.storyvox.data.notes.TranscriptionStatus
 import `in`.jphe.storyvox.data.repository.FictionRepository
@@ -127,6 +128,13 @@ class PlayerVoiceHands @Inject constructor(
     /** The newest note (the list is ordered by updatedAt, newest first); its words are the body, else the transcript. */
     override suspend fun lastNote(): VoiceNote? {
         val n = runCatching { notes.observeAll().first().firstOrNull() }.getOrNull() ?: return null
+        return toVoiceNote(n)
+    }
+
+    /** #1911: the notes whose title, body or transcript contains [query], newest first (the DAO orders them). */
+    override suspend fun searchNotes(query: String): List<VoiceNote> = notes.search(query).first().map { toVoiceNote(it) }
+
+    private fun toVoiceNote(n: NoteEntity): VoiceNote {
         val text = n.body?.takeIf { it.isNotBlank() } ?: n.transcript
         val pending = n.transcriptionStatus == TranscriptionStatus.PENDING || n.transcriptionStatus == TranscriptionStatus.RUNNING
         return VoiceNote(title = n.title, text = text, transcribing = pending)
@@ -179,6 +187,7 @@ class PlayerVoiceHands @Inject constructor(
                 val t = try { resolver.mostRecent() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { null }
                 if (t != null) playback.startListening(t.fictionId, t.chapterId, t.charOffset, autoPlay = true) else ok = false
             }
+            VoiceCommand.TakeNote, VoiceCommand.StopNote -> ok = false   // the loop takes these through its NoteRecorder, never here
             VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote -> Unit   // answered, never performed
         }
         return ok

@@ -36,6 +36,8 @@ interface VoiceHands {
     suspend fun speak(text: String)
     /** The newest note, or null when there are none. */
     suspend fun lastNote(): VoiceNote? = null
+    /** Notes whose title, body or transcript contains [query], newest first; none by default. */
+    suspend fun searchNotes(query: String): List<VoiceNote> = emptyList()
     /** Library books that might match a spoken title; none by default. */
     suspend fun findBooks(query: String): List<VoiceBook> = emptyList()
     /** Results for a title that is not in the library, from the sources the user has switched on; none by default. */
@@ -60,6 +62,8 @@ class VoiceLoop(
     private val onSourceError: (Throwable) -> Unit = {},
     /** Told of every Exception a command's [VoiceHands.perform] threw (the pass then says the command failed); never a cancel. */
     private val onActError: (Throwable) -> Unit = {},
+    /** Records a note on "take a note" (#1911). The default records nothing and says so. */
+    private val noteRecorder: NoteRecorder = NoteRecorder.None,
 ) {
     /** A preparation that throws is a failed one, said as such; a cancel stays a cancel. */
     private suspend fun quietly(step: suspend () -> Boolean): Boolean = try {
@@ -85,6 +89,16 @@ class VoiceLoop(
         throw ce
     } catch (e: Exception) {
         emptyList()
+    }
+
+    /** A recorder step that throws did not take effect (reported, never the end of the pass); a cancel stays a cancel. */
+    private suspend fun recorderStep(step: suspend () -> Boolean): Boolean = try {
+        step()
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        onActError(e)
+        false
     }
 
     /** The last-played title for the repeat-back; a lookup that throws is no title, a cancel stays a cancel. */
@@ -122,6 +136,25 @@ class VoiceLoop(
                 return
             }
             val heard = ears.listenOnce()
+            // #1911: a note is recorded or saved only through the recorder, and the pass says so only after it took effect
+            val noteCmd = if (heard != null) VoiceCommandParser.parse(heard) else null
+            if (noteCmd == VoiceCommand.TakeNote) {
+                if (recorderStep { noteRecorder.start() }) {
+                    leaveAlone = true   // a book playing over a recording would be recorded: the narration stays paused
+                    hands.speak(VoiceDialogue.NOTE_RECORDING)
+                } else hands.speak(VoiceDialogue.NOTE_NOT_STARTED)
+                return
+            }
+            if (noteCmd == VoiceCommand.StopNote) {
+                hands.speak(if (recorderStep { noteRecorder.stop() }) VoiceDialogue.NOTE_SAVED else VoiceDialogue.NOTE_NONE_ACTIVE)
+                return
+            }
+            val noteQ = VoiceCommandParser.noteQuery(heard)
+            if (noteQ != null) {
+                val found = try { hands.searchNotes(noteQ) } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
+                hands.speak(if (found == null) VoiceDialogue.FAILED else VoiceDialogue.noteSearchAnswer(noteQ, found))
+                return
+            }
             val titleQ = VoiceCommandParser.titleQuery(heard)
             val books = if (titleQ != null) hands.findBooks(titleQ) else emptyList()
             if (titleQ != null && VoiceTitles.choose(titleQ, books) == TitleChoice.None) {
