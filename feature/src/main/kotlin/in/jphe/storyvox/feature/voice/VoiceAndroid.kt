@@ -199,11 +199,17 @@ class PlayerVoiceHands @Inject constructor(
     }
 
     override suspend fun speak(text: String) {
+        speakChecked(text)
+    }
+
+    override suspend fun speakChecked(text: String): Boolean {
+        var started = false
         // speakText returns when speech STARTS (EnginePlayer.speak): subscribe first, speak, and wait for the engine's
         // Speaking then Idle before the mic opens; the old length estimate is only the ceiling (#1920 item 1)
         VoiceSpeech.speakAndAwait(playback.recapPlayback, VoiceSpeech.ceilingMs(text)) {
-            playback.speakTextForOutcome(text) == UiSpeakOutcome.Started
+            (playback.speakTextForOutcome(text) == UiSpeakOutcome.Started).also { started = it }
         }
+        return started
     }
 
     override suspend fun pauseNarration(): Boolean {
