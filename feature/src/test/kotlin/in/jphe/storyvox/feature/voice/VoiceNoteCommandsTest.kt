@@ -93,11 +93,12 @@ class VoiceNoteCommandsTest {
         override suspend fun listenOnce(): String? = heard.getOrNull(i++)
     }
 
-    private class Recorder(val startOk: Boolean = true, val stopOk: Boolean = true, val throwOnStart: Boolean = false, val saveFails: Boolean = false) : NoteRecorder {
+    private class Recorder(val startOk: Boolean = true, val stopOk: Boolean = true, val throwOnStart: Boolean = false, val saveFails: Boolean = false, var notice: NoteCapNotice? = null) : NoteRecorder {
         val log = mutableListOf<String>()
         override suspend fun start(): Boolean { log += "start"; if (throwOnStart) throw IllegalStateException("mic"); return startOk }
         override suspend fun stop(): Boolean { log += "stop"; if (saveFails) throw NoteSaveFailedException(); return stopOk }
         override suspend fun cancel() { log += "cancel" }
+        override suspend fun capNotice(): NoteCapNotice? = notice.also { notice = null }
     }
 
     @Test fun `with the default recorder take a note says it could not and never says recording`() = runBlocking {
@@ -184,5 +185,24 @@ class VoiceNoteCommandsTest {
         VoiceLoop(Ears("take a note"), h, noteRecorder = r).runOnce()
         assertEquals(listOf("start", "cancel"), r.log)
         assertEquals(listOf("pauseNarr", "resumeNarr"), h.log)
+    }
+
+    @Test fun `a note that stopped at its time limit is said before listening, once`() = runBlocking {
+        val r = Recorder(notice = NoteCapNotice.Saved)
+        val h1 = Hands()
+        VoiceLoop(Ears("search my notes for milk"), h1, noteRecorder = r).runOnce()
+        assertEquals(
+            listOf("pauseNarr", "say:${VoiceDialogue.NOTE_CAP_SAVED}", "search:milk", "say:I found no notes about milk.", "resumeNarr"),
+            h1.log,
+        )
+        val h2 = Hands()
+        VoiceLoop(Ears("search my notes for milk"), h2, noteRecorder = r).runOnce()
+        assertEquals(listOf("pauseNarr", "search:milk", "say:I found no notes about milk.", "resumeNarr"), h2.log)
+    }
+
+    @Test fun `a note that hit its limit but could not be saved says so`() = runBlocking {
+        val h = Hands()
+        VoiceLoop(Ears("search my notes for milk"), h, noteRecorder = Recorder(notice = NoteCapNotice.SaveFailed)).runOnce()
+        assertEquals("say:${VoiceDialogue.NOTE_CAP_FAILED}", h.log[1])
     }
 }
