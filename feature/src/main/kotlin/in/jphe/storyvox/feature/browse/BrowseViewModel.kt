@@ -406,7 +406,7 @@ class BrowseViewModel @Inject constructor(
             royalRoadSignInRefreshes(
                 signedInAs = authRepo.sessionState(SourceIds.ROYAL_ROAD).map { (it as? SessionState.Authenticated)?.cookieHeader },
                 sourceId = { _sourceId.value },
-            ).collect { royalRoadPaginatorToRefresh(taggedPaginator.value)?.let { refresh(it) } }
+            ).collect { refresh() }
         }
         viewModelScope.launch {
             githubSignedIn.collectLatest { signedIn ->
