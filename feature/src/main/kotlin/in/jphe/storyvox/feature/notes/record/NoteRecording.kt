@@ -217,7 +217,7 @@ class NoteRecording(
         voiceStartedFile = null
         if (started != null && capture.isRecording && capture.currentOutput == started) discard()
         // still recording: a screen take that was only claimed is released here, not dropped
-        return capture.isRecording
+        return false
     }
 
     /**
