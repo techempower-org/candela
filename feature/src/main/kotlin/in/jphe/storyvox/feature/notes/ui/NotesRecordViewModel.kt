@@ -208,6 +208,9 @@ class NotesRecordViewModel @Inject constructor(
                             amplitudes = (s.amplitudes + amp).takeLast(MAX_BARS),
                         )
                     }
+                } else if (_uiState.value.isRecording) {
+                    // the take ended elsewhere (a voice "done", the time limit, a Close): the screen stops showing it
+                    _uiState.value = RecordUiState()
                 }
             }
         }

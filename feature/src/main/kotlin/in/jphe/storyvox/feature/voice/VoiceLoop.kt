@@ -124,7 +124,8 @@ class VoiceLoop(
         // stays paused over it (a book resumed there would be recorded) and the pass says so (#1911)
         suspend fun dropTake(): Boolean = withContext(NonCancellable) {
             val stillOn = try { noteRecorder.cancel() } catch (e: Exception) { onActError(e); false }
-            false
+            if (stillOn) onActError(NoteTakeLeftRecordingException())
+            stillOn
         }
         suspend fun act(c: VoiceCommand, say: String) {
             // a hands that throws (a database error in a lookup) is a command that did not take effect, never the end of the pass
