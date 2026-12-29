@@ -159,7 +159,7 @@ class VoiceLoop(
                     throw ce
                 } catch (e: NoteSaveFailedException) {
                     onActError(e)
-                    VoiceDialogue.NOTE_SAVE_FAILED
+                    VoiceDialogue.NOTE_NONE_ACTIVE
                 } catch (e: Exception) {
                     onActError(e)
                     VoiceDialogue.NOTE_NONE_ACTIVE

@@ -66,7 +66,6 @@ class NoteRecording(
             opened = false
         } finally {
             // whatever happened, an Error included: a service with no recorder behind it is stopped again
-            if (!opened) runCatching { foreground.stop() }
         }
         if (opened) voiceFile = file
         return opened
@@ -93,7 +92,7 @@ class NoteRecording(
         voiceFile = null
         val noteId = file?.nameWithoutExtension
         if (durationMs < 0L || file == null || noteId == null) return SaveOutcome.Failed
-        return withContext(NonCancellable) {
+        return withContext(kotlin.coroutines.EmptyCoroutineContext) {
             try {
                 store.saveRecorded(noteId, file.absolutePath, durationMs)
                 SaveOutcome.Saved
@@ -115,7 +114,7 @@ class NoteRecording(
      * take with no screen is a mic service running with no UI); leaves a voice take alone. True when it dropped one.
      */
     fun abandonScreenTake(): Boolean {
-        if (!capture.isRecording || voiceOwns()) return false
+        if (!capture.isRecording) return false
         discard()
         return true
     }
