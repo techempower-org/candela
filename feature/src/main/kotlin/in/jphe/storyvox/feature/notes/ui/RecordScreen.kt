@@ -100,7 +100,11 @@ fun RecordScreen(
         viewModel.cancel()
         onExit()
     }
-    // System back mirrors the top-bar close: abandon the in-progress take.
+    // The top-bar close drops the take it shows, a voice take included; system back leaves a voice take alone (#1911).
+    val closeAndExit = {
+        viewModel.close()
+        onExit()
+    }
     BackHandler(enabled = true, onBack = cancelAndExit)
 
     RecordContent(
@@ -109,7 +113,7 @@ fun RecordScreen(
         onPause = viewModel::pause,
         onResume = viewModel::resume,
         onStop = viewModel::stopAndSave,
-        onCancel = cancelAndExit,
+        onCancel = closeAndExit,
         modifier = modifier,
     )
 }
