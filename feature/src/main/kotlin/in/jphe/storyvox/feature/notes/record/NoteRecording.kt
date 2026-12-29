@@ -105,6 +105,7 @@ class NoteRecording(
      */
     suspend fun stopAndSave(): SaveOutcome {
         // from here the take is being closed by hand: the limit must not fire into it (a limit already running is waited for)
+        cancelCap()
         return stopLock.withLock { stopAndSaveLocked() }
     }
 
