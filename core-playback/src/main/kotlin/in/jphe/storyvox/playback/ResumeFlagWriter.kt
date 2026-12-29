@@ -1,6 +1,8 @@
 package `in`.jphe.storyvox.playback
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
 /**
@@ -12,8 +14,17 @@ internal class ResumeFlagWriter(
     private val scope: CoroutineScope,
     private val write: suspend (Boolean) -> Unit,
 ) {
+    private val queue = Channel<Boolean>(Channel.UNLIMITED)
+
+    init {
+        scope.launch {
+            for (playing in queue) {
+                try { write(playing) } catch (ce: CancellationException) { throw ce } catch (e: Exception) { /* best effort, as before */ }
+            }
+        }
+    }
+
     fun set(playing: Boolean) {
-        // red-first stub: one launch per write, no order
-        scope.launch { runCatching { write(playing) } }
+        queue.trySend(playing)
     }
 }

@@ -235,6 +235,9 @@ class DefaultPlaybackController @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** #90 — the saved "was playing" flag, written in the order it was set (a pause then a play must end true). */
+    private val resumeFlag = ResumeFlagWriter(scope) { resumePolicy.setLastWasPlaying(it) }
+
     private val _state = MutableStateFlow(PlaybackState())
     override val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
@@ -736,7 +739,7 @@ class DefaultPlaybackController @Inject constructor(
         // #90 — record the play intent BEFORE loadAndPlay (which can take
         // 30+s to return on a cold engine load). If the user kills the
         // app mid-load we want resume-on-reopen to autoplay.
-        scope.launch { runCatching { resumePolicy.setLastWasPlaying(true) } }
+        resumeFlag.set(true)
         // #543 — flip the warmup latch + render-ready message BEFORE
         // suspending into loadAndPlay. The sibling UI polls engineState;
         // we want Warming to surface within one frame of the play tap,
@@ -753,7 +756,7 @@ class DefaultPlaybackController @Inject constructor(
         DebugLog.i("PlaybackController") { "pause" }
         // #90 — explicit pause is a user intent. Persist so the next
         // Library Resume CTA respects it (load chapter, stay paused).
-        scope.launch { runCatching { resumePolicy.setLastWasPlaying(false) } }
+        resumeFlag.set(false)
         // Route via the audio-stream-aware pauseRouted() (post-v0.5.36
         // radio-pause bug fix), not the TTS-only pauseTts() — radio
         // chapters need the ExoPlayer's playWhenReady=false branch.
@@ -774,7 +777,7 @@ class DefaultPlaybackController @Inject constructor(
 
     override fun resume() {
         DebugLog.i("PlaybackController") { "resume" }
-        scope.launch { runCatching { resumePolicy.setLastWasPlaying(true) } }
+        resumeFlag.set(true)
         player?.resume()
     }
 
