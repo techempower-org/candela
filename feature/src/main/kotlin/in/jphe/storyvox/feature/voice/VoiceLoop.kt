@@ -220,7 +220,7 @@ class VoiceLoop(
             }
             if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadSources) {
                 // a question about the sources: answered from the settings, no yes (#1909)
-                val names = try { hands.sourceNames() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
+                val names: List<String>? = hands.sourceNames()
                 hands.speak(if (names == null) VoiceDialogue.FAILED else (VoiceDialogue.sourcesTurn(names) as VoiceTurn.Say).text)
                 return
             }
