@@ -66,7 +66,8 @@ class NoteRecordingTest {
         private var pausedAt = 0L
         private var pausedAccum = 0L
         /** Recorded time, paused spans excluded, like the real recorder's. */
-        override fun elapsedMs(): Long = if (!recording) 0L else (if (paused) pausedAt else clock()) - startedAt - pausedAccum
+        var elapsedReads = 0
+        override fun elapsedMs(): Long = if (!recording.also { elapsedReads++ }) 0L else (if (paused) pausedAt else clock()) - startedAt - pausedAccum
         override fun pause() { if (recording && !paused) { paused = true; pausedAt = clock() } }
         override fun resume() {
             log += "capture.resume"
@@ -637,6 +638,23 @@ class NoteRecordingTest {
         assertFalse(capture.isRecording)
         assertEquals(1, store.saved.size)
         assertEquals(SaveOutcome.Saved, r.takeCapNotice())
+    }
+
+    @Test fun `a take paused near the limit is not polled in a tight loop, and still ends at the limit once resumed`() = runTest {
+        val capture = FakeCapture()
+        val r = rec(capture = capture, store = FakeStore(), scope = backgroundScope, capMs = 1_000L)
+        assertTrue(r.start())
+        advanceTimeBy(990)
+        runCurrent()
+        capture.pause()                      // 990 ms recorded, 10 ms left
+        val before = capture.elapsedReads
+        advanceTimeBy(400)
+        runCurrent()                         // t = 1390: a 10 ms poll would have read the clock about forty times
+        assertTrue("clock reads while paused: ${capture.elapsedReads - before}", capture.elapsedReads - before <= 2)
+        capture.resume()
+        advanceTimeBy(300)
+        runCurrent()
+        assertFalse(capture.isRecording)
     }
 
     @Test fun `a claimed take is limited from its own start, not from the claim`() = runTest {
