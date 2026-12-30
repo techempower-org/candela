@@ -188,12 +188,7 @@ class NoteRecording(
      * save is under way (nothing was opened) or when [open] says it did not open one.
      */
     fun tryOpenScreenTake(open: () -> Boolean): Boolean {
-        if (!stopLock.tryLock()) return false
-        try {
-            return open()
-        } finally {
-            stopLock.unlock()
-        }
+        return open()
     }
 
     /** Abandons the take without saving anything. A take that is already closed and being stored is not the caller's to abandon. */
