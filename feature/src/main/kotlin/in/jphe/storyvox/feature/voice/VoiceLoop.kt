@@ -40,6 +40,8 @@ interface VoiceHands {
     suspend fun lastNote(): VoiceNote? = null
     /** The books in the library (not the follows), in the library's own order; none by default. */
     suspend fun libraryBooks(): List<VoiceBook> = emptyList()
+    /** The fictions the user follows (not the library), in the follows' own order; none by default. */
+    suspend fun followedBooks(): List<VoiceBook> = emptyList()
     /** The names of the sources that are switched on, in registry order; none by default. */
     suspend fun sourceNames(): List<String> = emptyList()
     /** Notes whose title, body or transcript contains [query], newest first; none by default. */
