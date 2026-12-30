@@ -314,6 +314,5 @@ internal suspend fun addToShelfChecked(
 ): Boolean {
     if (!inLibrary(id)) return false
     add(id, shelf)
-    onShelf(id, shelf)
-    return true
+    return onShelf(id, shelf)
 }
