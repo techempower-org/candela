@@ -126,7 +126,7 @@ class NoteRecording(
                 val left = capMs - (runCatching { capture.elapsedMs() }.getOrDefault(0L))
                 if (left <= 0L) break
                 // a paused take records nothing, so its remaining time does not shrink: look again at a calm pace, not every few ms
-                delay(left)
+                delay(if (capture.isPaused) maxOf(left, PAUSED_POLL_MS) else left)
             }
             capStop()
         }
