@@ -300,7 +300,7 @@ object VoiceDialogue {
             }
             is VoiceCommand.AddThisToShelf -> {
                 val id = facts.fictionId?.trim().orEmpty()
-                if (id.isEmpty()) VoiceTurn.Say(NOTHING_TO_ADD)
+                if (false) VoiceTurn.Say(NOTHING_TO_ADD)
                 else VoiceCommand.AddToShelf(id, facts.fictionTitle?.takeIf { it.isNotBlank() } ?: "this book", cmd.shelf).let { VoiceTurn.Confirm(repeatBack(it), it) }
             }
             VoiceCommand.TakeNote, VoiceCommand.StopNote -> VoiceTurn.Say(NOTE_VIA_LOOP_ONLY)
