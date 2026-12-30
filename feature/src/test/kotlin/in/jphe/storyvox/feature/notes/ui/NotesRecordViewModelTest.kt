@@ -31,6 +31,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * #1911: the Record screen's view model over fakes of the recorder, the mic service and the transcription queue, with
@@ -122,7 +123,7 @@ class NotesRecordViewModelTest {
      * The screen's ticker runs for the view model's whole life, so a test cancels the view model's scope at its end:
      * runTest otherwise runs the shared scheduler until it is idle, which an endless ticker never lets it be.
      */
-    private fun vmTest(capture: FakeCapture = FakeCapture(), gated: Boolean = false, body: suspend TestScope.(Harness) -> Unit) = runTest {
+    private fun vmTest(capture: FakeCapture = FakeCapture(), gated: Boolean = false, body: suspend TestScope.(Harness) -> Unit) = runTest(timeout = 30.seconds) {
         val h = harness(capture, gated)
         try {
             body(h)
@@ -234,6 +235,8 @@ class NotesRecordViewModelTest {
         assertFalse(h.vm.uiState.value.isRecording)
         try {
             h.vm.start()
+            // a refused Start is not silent: the screen shows its saving state, which disables the record button
+            assertTrue(h.vm.uiState.value.isSaving)
             h.vm.close()
             assertFalse(h.capture.recording)
         } finally {
@@ -252,5 +255,26 @@ class NotesRecordViewModelTest {
         h.vm.close()
         assertFalse(h.capture.recording)
         assertFalse(h.vm.uiState.value.isRecording)
+    }
+
+    @Test fun `a refused Start leaves the saving state once the voice save is done, and Start works again`() = vmTest(gated = true) { h ->
+        assertTrue(h.recording.start())
+        val save = launch { h.recording.stopAndSave() }
+        runCurrent()
+        advanceTimeBy(300)
+        runCurrent()
+        try {
+            h.vm.start()
+        } finally {
+            h.gate.complete(Unit)
+            advanceTimeBy(300)
+            runCurrent()
+            save.join()
+        }
+        assertFalse(h.vm.uiState.value.isSaving)
+        assertFalse(h.capture.recording)
+        h.vm.start()
+        assertTrue(h.capture.recording)
+        assertTrue(h.vm.uiState.value.isRecording)
     }
 }
