@@ -223,7 +223,7 @@ class VoiceLoop(
             }
             if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadLibrary) {
                 // a question about the library: answered from it, no yes (#1909)
-                val library = try { hands.libraryBooks() + hands.followedBooks() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
+                val library = try { hands.libraryBooks() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
                 hands.speak(if (library == null) VoiceDialogue.FAILED else (VoiceDialogue.libraryTurn(library) as VoiceTurn.Say).text)
                 return
             }
