@@ -185,6 +185,8 @@ internal fun RecordContent(
                 // Idle → one big primary button to begin.
                 FilledIconButton(
                     onClick = onStart,
+                    // a voice note is still being stored: the mic is disabled (TalkBack reads it as dimmed/disabled)
+                    enabled = !state.isSaving,
                     modifier = Modifier.size(88.dp),
                 ) {
                     Icon(

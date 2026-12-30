@@ -1,20 +1,17 @@
 package `in`.jphe.storyvox.feature.notes.ui
 
-import android.content.Context
-import android.content.Intent
 import androidx.compose.runtime.Immutable
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import `in`.jphe.storyvox.data.notes.NoteEntity
 import `in`.jphe.storyvox.data.notes.NotesRepository
 import `in`.jphe.storyvox.data.notes.TranscriptionStatus
 import `in`.jphe.storyvox.feature.notes.record.AudioRecorder
+import `in`.jphe.storyvox.feature.notes.record.MicForeground
+import `in`.jphe.storyvox.feature.notes.record.NoteCapture
 import `in`.jphe.storyvox.feature.notes.record.NoteRecording
-import `in`.jphe.storyvox.feature.notes.record.RecordingService
-import `in`.jphe.storyvox.playback.transcribe.offline.TranscriptionScheduler
+import `in`.jphe.storyvox.feature.notes.record.TranscriptionEnqueuer
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
@@ -68,12 +65,12 @@ sealed interface RecordEvent {
  */
 @HiltViewModel
 class NotesRecordViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val audioRecorder: AudioRecorder,
+    private val audioRecorder: NoteCapture,
     private val notesRepository: NotesRepository,
-    private val transcriptionScheduler: TranscriptionScheduler,
+    private val transcriptionScheduler: TranscriptionEnqueuer,
     @Named(NotesRepository.RECORDINGS_DIR_QUALIFIER) private val recordingsDir: File,
     private val noteRecording: NoteRecording,
+    private val micForeground: MicForeground,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(RecordUiState())
@@ -83,6 +80,8 @@ class NotesRecordViewModel @Inject constructor(
     val events: Flow<RecordEvent> = _events.receiveAsFlow()
 
     private var ticker: Job? = null
+    /** Start was refused because a voice save was under way: the saving state is ours to clear when that save is done. */
+    private var waitingOnVoiceSave = false
 
     init {
         // VM recreated (e.g. rotation) while a take is still running in the
@@ -93,8 +92,10 @@ class NotesRecordViewModel @Inject constructor(
                 isPaused = audioRecorder.isPaused,
                 elapsedMs = audioRecorder.elapsedMs(),
             )
-            startTicker()
         }
+        // follow the shared recorder for the screen's whole life: a take the voice side starts, stops or drops while
+        // this screen is open shows or clears here (#1911)
+        startTicker()
     }
 
     /** Begin a recording. Caller ([RecordScreen]) guarantees RECORD_AUDIO is granted. */
@@ -104,14 +105,25 @@ class NotesRecordViewModel @Inject constructor(
         val file = File(recordingsDir, "$noteId.m4a")
         // Promote to the mic FGS first (so background capture is attributed to
         // it), then open the recorder. Roll back the FGS if capture won't start.
-        startFgs()
-        if (!audioRecorder.start(file)) {
-            stopFgs()
-            _uiState.value = RecordUiState()
-            return
+        // Not while a voice save is under way: a take opened beside it is one Close cannot drop (#1911).
+        val opened = noteRecording.tryOpenScreenTake {
+            startFgs()
+            audioRecorder.start(file).also { if (!it) stopFgs() }
+        }
+        when (opened) {
+            null -> {
+                // busy, not silent: the saving state disables the record button until the voice save is done (the ticker clears it)
+                waitingOnVoiceSave = true
+                _uiState.value = RecordUiState(isSaving = true)
+                return
+            }
+            false -> {
+                _uiState.value = RecordUiState()
+                return
+            }
+            true -> Unit
         }
         _uiState.value = RecordUiState(isRecording = true)
-        startTicker()
     }
 
     fun pause() {
@@ -128,8 +140,6 @@ class NotesRecordViewModel @Inject constructor(
 
     /** Abandon the in-progress take without persisting anything. */
     fun cancel() {
-        ticker?.cancel()
-        ticker = null
         // a take the voice command holds is not the screen's to delete on Back or close (#1911): the screen only stops showing it
         if (audioRecorder.isRecording) {
             noteRecording.abandonScreenTake()
@@ -142,8 +152,6 @@ class NotesRecordViewModel @Inject constructor(
 
     /** The Close button: the user drops what the screen shows, a take the voice command holds included (Back keeps [cancel]). */
     fun close() {
-        ticker?.cancel()
-        ticker = null
         if (audioRecorder.isRecording) {
             noteRecording.closeScreen()
         } else {
@@ -160,8 +168,6 @@ class NotesRecordViewModel @Inject constructor(
      */
     fun stopAndSave() {
         if (_uiState.value.isSaving) return
-        ticker?.cancel()
-        ticker = null
         _uiState.update { it.copy(isRecording = false, isPaused = false, isSaving = true) }
 
         // Capture the file BEFORE stop() (which clears it); derive the id from the
@@ -201,35 +207,48 @@ class NotesRecordViewModel @Inject constructor(
     private fun startTicker() {
         ticker?.cancel()
         ticker = viewModelScope.launch {
+            // the take the bars belong to: a different one (the voice side stopped one and started another between two
+            // ticks) starts the waveform again
+            var seen: File? = audioRecorder.currentOutput
             while (isActive) {
                 delay(TICK_MS)
-                val paused = audioRecorder.isPaused
-                val amp = if (paused) 0f else AudioRecorder.normalizeAmplitude(audioRecorder.maxAmplitude)
-                val elapsed = audioRecorder.elapsedMs()
-                _uiState.update { s ->
-                    s.copy(
-                        isRecording = true,
-                        isPaused = paused,
-                        elapsedMs = elapsed,
-                        amplitudes = (s.amplitudes + amp).takeLast(MAX_BARS),
-                    )
+                if (waitingOnVoiceSave && !noteRecording.saveInProgress()) {
+                    waitingOnVoiceSave = false
+                    _uiState.update { it.copy(isSaving = false) }
+                }
+                if (audioRecorder.isRecording) {
+                    if (_uiState.value.isSaving) continue
+                    val out = audioRecorder.currentOutput
+                    val newTake = out != seen
+                    seen = out
+                    val paused = audioRecorder.isPaused
+                    val amp = if (paused) 0f else AudioRecorder.normalizeAmplitude(audioRecorder.maxAmplitude)
+                    val elapsed = audioRecorder.elapsedMs()
+                    _uiState.update { s ->
+                        s.copy(
+                            isRecording = true,
+                            isPaused = paused,
+                            elapsedMs = elapsed,
+                            amplitudes = ((if (newTake) emptyList() else s.amplitudes) + amp).takeLast(MAX_BARS),
+                        )
+                    }
+                } else {
+                    seen = null
+                    if (_uiState.value.isRecording) {
+                        // the take ended elsewhere (a voice "done", the time limit, a Close): the screen stops showing it
+                        _uiState.value = RecordUiState()
+                    }
                 }
             }
         }
     }
 
     private fun startFgs() {
-        val intent = Intent(context, RecordingService::class.java).apply {
-            action = RecordingService.ACTION_START
-        }
-        runCatching { ContextCompat.startForegroundService(context, intent) }
+        runCatching { micForeground.start() }
     }
 
     private fun stopFgs() {
-        val intent = Intent(context, RecordingService::class.java).apply {
-            action = RecordingService.ACTION_STOP
-        }
-        runCatching { context.startService(intent) }
+        runCatching { micForeground.stop() }
     }
 
     override fun onCleared() {

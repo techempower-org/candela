@@ -57,8 +57,11 @@ class NoteRecordingTest {
         override fun elapsedMs() = 0L
         override fun pause() = Unit
         override fun resume() { log += "capture.resume"; if (!resumeFails) paused = false }
+        /** Runs inside stop(), while the recorder still reports recording: a stop takes real time. */
+        var onStop: (() -> Unit)? = null
         override fun stop(): Long {
             log += "capture.stop"
+            onStop?.invoke()
             val file = out
             recording = false
             out = null   // like the real recorder: the output is cleared by stop()
@@ -313,7 +316,7 @@ class NoteRecordingTest {
         assertTrue(r.abandonScreenTake())   // it is the screen's again
     }
 
-    @Test fun `cancelling a take the voice side started drops it`() {
+    @Test fun `cancelling a take the voice side started drops it`() = runBlocking {
         val r = rec()
         r.start()
         log.clear()
@@ -478,6 +481,67 @@ class NoteRecordingTest {
         advanceTimeBy(5_000)
         job.join()
         assertEquals(SaveOutcome.Saved, outcome)
+    }
+
+    @Test fun `cancelling a voice take reports that a claimed screen take goes on recording`() = runBlocking {
+        val capture = FakeCapture()
+        val r = rec(capture = capture)
+        capture.startFromScreen(File("/rec/screen.m4a"))
+        assertTrue(r.start())
+        assertTrue(r.cancelVoiceTake())
+        assertTrue(capture.isRecording)
+    }
+
+    @Test fun `a cancel that arrives while a done-save is stopping the recorder waits for it and reports nothing still recording`() = runTest {
+        val capture = FakeCapture()
+        val store = FakeStore()
+        val r = rec(capture = capture, store = store)
+        assertTrue(r.start())
+        var answer: Boolean? = null
+        var cancelJob: Job? = null
+        // the interleaving: the loop's cancel comes in while the save holds the lock and the recorder is still stopping
+        capture.onStop = { cancelJob = launch(start = CoroutineStart.UNDISPATCHED) { answer = r.cancelVoiceTake() } }
+        assertEquals(SaveOutcome.Saved, r.stopAndSave())
+        cancelJob!!.join()
+        assertEquals(false, answer)
+        assertEquals(1, store.saved.size)
+        assertFalse(log.contains("capture.discard"))
+    }
+
+    @Test fun `a cancel that arrives while the time limit is stopping the take waits for it and reports nothing still recording`() = runTest {
+        val capture = FakeCapture()
+        val store = FakeStore()
+        val r = rec(capture = capture, store = store, scope = backgroundScope, capMs = 1_000L)
+        assertTrue(r.start())
+        var answer: Boolean? = null
+        var cancelJob: Job? = null
+        capture.onStop = { cancelJob = launch(start = CoroutineStart.UNDISPATCHED) { answer = r.cancelVoiceTake() } }
+        advanceTimeBy(1_001)
+        runCurrent()
+        cancelJob!!.join()
+        assertEquals(false, answer)
+        assertEquals(1, store.saved.size)
+        assertEquals(SaveOutcome.Saved, r.takeCapNotice())
+    }
+
+    @Test fun `cancelling a take voice started drops it and reports nothing still recording`() = runBlocking {
+        val capture = FakeCapture()
+        val r = rec(capture = capture)
+        assertTrue(r.start())
+        assertFalse(r.cancelVoiceTake())
+        assertFalse(capture.isRecording)
+    }
+
+    @Test fun `cancelling with nothing recording reports nothing`() = runBlocking {
+        assertFalse(rec().cancelVoiceTake())
+    }
+
+    @Test fun `the voice recorder passes the still-recording answer on`() = runBlocking {
+        val capture = FakeCapture()
+        val r = rec(capture = capture)
+        capture.startFromScreen(File("/rec/screen.m4a"))
+        r.start()
+        assertTrue(AudioNoteRecorder(r).cancel())
     }
 
     @Test fun `a screen take the voice side claimed gets the limit`() = runTest {

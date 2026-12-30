@@ -1,7 +1,10 @@
 package `in`.jphe.storyvox.feature.notes.ui
 
 import android.content.Context
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -63,6 +66,21 @@ class NotesRecordAccessibilityTest {
         }
         composeRule.onNodeWithContentDescription(str(R.string.notes_record_start))
             .assert(hasClickAction())
+    }
+
+    @Test
+    fun `the idle mic button is disabled while a note is saving and enabled again after`() {
+        val state = mutableStateOf(RecordUiState(isSaving = true))
+        composeRule.setContent {
+            LibraryNocturneTheme {
+                RecordContent(state.value, {}, {}, {}, {}, {})
+            }
+        }
+        val mic = composeRule.onNodeWithContentDescription(str(R.string.notes_record_start))
+        mic.assertIsNotEnabled()
+        state.value = RecordUiState()
+        composeRule.waitForIdle()
+        mic.assertIsEnabled()
     }
 
     @Test

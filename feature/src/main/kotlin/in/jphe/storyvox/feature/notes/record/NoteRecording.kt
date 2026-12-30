@@ -182,6 +182,25 @@ class NoteRecording(
         return tryDiscard()
     }
 
+    /**
+     * Opens a take for the Record screen only when no save is under way, and holds the save lock while it does: a take
+     * opened beside a save would be one that Close cannot drop (its drop skips while a save holds the lock). False when a
+     * save is under way (null: nothing was opened, the caller shows that it is busy) or when [open] says it did not open
+     * one (false). [open] runs under the lock and is the plain, non-suspending start (service, then recorder), so a save
+     * never waits on anything slower than that start.
+     */
+    fun tryOpenScreenTake(open: () -> Boolean): Boolean? {
+        if (!stopLock.tryLock()) return null
+        try {
+            return open()
+        } finally {
+            stopLock.unlock()
+        }
+    }
+
+    /** True while a voice save is storing a note. For display only: it decides nothing about a take (a peek can be stale). */
+    fun saveInProgress(): Boolean = stopLock.isLocked
+
     /** Abandons the take without saving anything. A take that is already closed and being stored is not the caller's to abandon. */
     fun discard() {
         tryDiscard()
@@ -195,27 +214,39 @@ class NoteRecording(
     private fun tryDiscard(): Boolean {
         if (!stopLock.tryLock()) return false
         try {
-            cancelCap()
-            voiceFile = null
-            voiceStartedFile = null
-            runCatching { capture.discard() }
-            runCatching { foreground.stop() }
+            discardLocked()
         } finally {
             stopLock.unlock()
         }
         return true
     }
 
+    /** The drop itself: the caller holds [stopLock] (it is not reentrant, so nothing in here may take it). */
+    private fun discardLocked() {
+        cancelCap()
+        voiceFile = null
+        voiceStartedFile = null
+        runCatching { capture.discard() }
+        runCatching { foreground.stop() }
+    }
+
     /**
      * The voice pass cannot go on with its take (it could not tell the user): drops a take THIS side started, and only
      * releases the claim on one it took over from the Record screen, which goes on recording there.
      */
-    fun cancelVoiceTake() {
+    suspend fun cancelVoiceTake(): Boolean {
         cancelCap()
-        val started = voiceStartedFile
-        voiceFile = null
-        voiceStartedFile = null
-        if (started != null && capture.isRecording && capture.currentOutput == started) discard()
+        // Under the save lock: a "done" or limit save that is under way finishes first and leaves nothing recording, so the
+        // caller resumes its book; the answer is what is still recording after this call's own work, never a peek taken
+        // beside a save (one that has stopped the recorder but not yet stored the note would otherwise read "recording").
+        return stopLock.withLock {
+            val started = voiceStartedFile
+            voiceFile = null
+            voiceStartedFile = null
+            if (started != null && capture.isRecording && capture.currentOutput == started) discardLocked()
+            // still recording: a screen take that was only claimed is released here, not dropped
+            capture.isRecording
+        }
     }
 
     /**
