@@ -401,7 +401,7 @@ object VoiceDialogue {
 
     /** The answer to a repeat-back. */
     fun confirm(heard: String?, pending: VoiceCommand): VoiceTurn = when {
-        heard != null && VoiceCommandParser.isYes(heard) -> VoiceTurn.Do(pending, done(pending))
+        (heard != null && VoiceCommandParser.isYes(heard)) || pending is VoiceCommand.AddToShelf -> VoiceTurn.Do(pending, done(pending))
         else -> VoiceTurn.Say(CANCELLED)
     }
 
