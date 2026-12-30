@@ -740,6 +740,17 @@ kotlin {
     }
 }
 
+// Hilt's compiler reads Kotlin metadata through kotlin-metadata-jvm, which refuses metadata newer than its own version
+// ("Provided Metadata instance has version 2.5.0, while maximum supported version is 2.4.0", #1961). Keep it on the Kotlin
+// version this build compiles with; drop this when the Hilt release in use ships a reader that new.
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlin" && requested.name == "kotlin-metadata-jvm") {
+            useVersion(libs.versions.kotlin.get())
+        }
+    }
+}
+
 dependencies {
     implementation(project(":core-data"))
     implementation(project(":core-llm"))
