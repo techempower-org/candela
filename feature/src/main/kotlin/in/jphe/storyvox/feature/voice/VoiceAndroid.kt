@@ -312,6 +312,5 @@ internal suspend fun removeFromShelfChecked(
 ): Boolean {
     if (!onShelf(id, shelf)) return false
     remove(id, shelf)
-    onShelf(id, shelf)
-    return true
+    return !onShelf(id, shelf)
 }
