@@ -160,7 +160,7 @@ class VoiceAddToShelfTest {
         }
     }
 
-    @Test fun `a shelf with no this or it is not a command, by design: a bare shelf word could be anything`() {
+    @Test fun `a shelf with no this or it is not a command, by design`() {
         for (p in listOf("add to wishlist", "add the book to my wishlist", "add wishlist", "put on my wishlist", "add to read")) {
             assertNull("heard $p", VoiceCommandParser.parse(p))
         }
