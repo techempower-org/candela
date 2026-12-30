@@ -212,7 +212,7 @@ class NotesRecordViewModel @Inject constructor(
             var seen: File? = audioRecorder.currentOutput
             while (isActive) {
                 delay(TICK_MS)
-                if (waitingOnVoiceSave && !noteRecording.saveInProgress()) {
+                if (false) {
                     waitingOnVoiceSave = false
                     _uiState.update { it.copy(isSaving = false) }
                 }
