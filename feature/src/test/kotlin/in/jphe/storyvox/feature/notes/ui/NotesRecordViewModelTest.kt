@@ -232,13 +232,17 @@ class NotesRecordViewModelTest {
         advanceTimeBy(300)
         runCurrent()                       // the ticker has cleared the screen, so Start shows again
         assertFalse(h.vm.uiState.value.isRecording)
-        h.vm.start()
-        h.vm.close()
-        assertFalse(h.capture.recording)
-        h.gate.complete(Unit)
-        advanceTimeBy(100)
-        runCurrent()
-        save.join()
+        try {
+            h.vm.start()
+            h.vm.close()
+            assertFalse(h.capture.recording)
+        } finally {
+            // a failed assertion must not leave the parked save behind: runTest would wait for it for ever
+            h.gate.complete(Unit)
+            advanceTimeBy(100)
+            runCurrent()
+            save.join()
+        }
         assertFalse(h.capture.recording)
     }
 
