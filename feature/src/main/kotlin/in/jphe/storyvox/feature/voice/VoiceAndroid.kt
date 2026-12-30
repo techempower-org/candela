@@ -310,6 +310,7 @@ internal suspend fun removeFromShelfChecked(
     onShelf: suspend (String, Shelf) -> Boolean,
     remove: suspend (String, Shelf) -> Unit,
 ): Boolean {
+    if (!onShelf(id, shelf)) return false
     remove(id, shelf)
     return !onShelf(id, shelf)
 }
