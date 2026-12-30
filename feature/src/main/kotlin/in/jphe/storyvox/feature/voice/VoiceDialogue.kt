@@ -341,7 +341,7 @@ object VoiceDialogue {
     /** #1909: the spoken answer to "what am I following". */
     fun followsTurn(books: List<VoiceBook>): VoiceTurn {
         if (books.isEmpty()) return VoiceTurn.Say("You are not following anything.")
-        val names = books.map { it.title.take(MAX_TITLE_CHARS).trim().ifEmpty { "an untitled book" } }
+        val names = books.map { it.title.trim().take(MAX_TITLE_CHARS).trimEnd().ifEmpty { "an untitled book" } }
         val list = when {
             names.size == 1 -> names[0]
             names.size == 2 -> "${names[0]} and ${names[1]}"
