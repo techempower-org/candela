@@ -11,10 +11,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
+import kotlin.coroutines.ContinuationInterceptor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -49,14 +52,27 @@ class NoteRecordingTest {
             log += "capture.start:${outputFile.name}"
             if (errorOnStart) throw BoomError()
             if (throwOnStart) throw IllegalStateException("mic")
-            if (startResult) { recording = true; out = outputFile }
+            if (startResult) { recording = true; out = outputFile; startedAt = clock(); pausedAccum = 0L }
             return startResult
         }
         /** A take begun from the Record screen: the recorder is opened with no NoteRecording involved. */
-        fun startFromScreen(file: File, paused: Boolean = false) { recording = true; out = file; this.paused = paused }
-        override fun elapsedMs() = 0L
-        override fun pause() = Unit
-        override fun resume() { log += "capture.resume"; if (!resumeFails) paused = false }
+        fun startFromScreen(file: File, paused: Boolean = false) {
+            recording = true; out = file; this.paused = paused
+            startedAt = clock(); pausedAccum = 0L; pausedAt = startedAt
+        }
+        /** Virtual time of the test's scheduler (set by [rec] when it is given a test scope); the recorder's own clock runs on it. */
+        var clock: () -> Long = { 0L }
+        private var startedAt = 0L
+        private var pausedAt = 0L
+        private var pausedAccum = 0L
+        /** Recorded time, paused spans excluded, like the real recorder's. */
+        var elapsedReads = 0
+        override fun elapsedMs(): Long = if (!recording.also { elapsedReads++ }) 0L else (if (paused) pausedAt else clock()) - startedAt - pausedAccum
+        override fun pause() { if (recording && !paused) { paused = true; pausedAt = clock() } }
+        override fun resume() {
+            log += "capture.resume"
+            if (!resumeFails) { if (paused) pausedAccum += clock() - pausedAt; paused = false }
+        }
         /** Runs inside stop(), while the recorder still reports recording: a stop takes real time. */
         var onStop: (() -> Unit)? = null
         override fun stop(): Long {
@@ -96,7 +112,13 @@ class NoteRecordingTest {
         granted: Boolean = true,
         scope: CoroutineScope? = null,
         capMs: Long = 1_000L,
-    ) = NoteRecording(capture, fg, store, File("/rec"), { granted }, { "n1" }, scope, capMs)
+    ): NoteRecording {
+        (capture as? FakeCapture)?.clock = {
+            val ctx = scope?.coroutineContext
+            (ctx?.get(TestCoroutineScheduler) ?: (ctx?.get(ContinuationInterceptor) as? TestDispatcher)?.scheduler)?.currentTime ?: 0L
+        }
+        return NoteRecording(capture, fg, store, File("/rec"), { granted }, { "n1" }, scope, capMs)
+    }
 
     @Test fun `with the permission a recording starts, service first, into the recordings dir`() {
         assertTrue(rec().start())
@@ -593,6 +615,60 @@ class NoteRecordingTest {
         assertEquals(SaveOutcome.NothingRecorded, second)
         assertEquals(1, store.saved.size)
         assertEquals(1, log.count { it == "capture.stop" })
+        assertEquals(SaveOutcome.Saved, r.takeCapNotice())
+    }
+
+    @Test fun `the limit counts recorded time, so a paused take is not stopped at the wall-clock limit`() = runTest {
+        val capture = FakeCapture()
+        val store = FakeStore()
+        val r = rec(capture = capture, store = store, scope = backgroundScope, capMs = 1_000L)
+        assertTrue(r.start())
+        advanceTimeBy(400)
+        runCurrent()
+        capture.pause()                      // 400 ms recorded
+        advanceTimeBy(500)
+        runCurrent()
+        capture.resume()                     // paused 500 ms, now t = 900
+        advanceTimeBy(200)
+        runCurrent()                         // t = 1100, only 600 ms recorded
+        assertTrue(capture.isRecording)
+        assertEquals(0, store.saved.size)
+        advanceTimeBy(500)
+        runCurrent()                         // t = 1600, 1100 ms recorded: stopped at 1000 recorded
+        assertFalse(capture.isRecording)
+        assertEquals(1, store.saved.size)
+        assertEquals(SaveOutcome.Saved, r.takeCapNotice())
+    }
+
+    @Test fun `a take paused near the limit is not polled in a tight loop, and still ends at the limit once resumed`() = runTest {
+        val capture = FakeCapture()
+        val r = rec(capture = capture, store = FakeStore(), scope = backgroundScope, capMs = 1_000L)
+        assertTrue(r.start())
+        advanceTimeBy(990)
+        runCurrent()
+        capture.pause()                      // 990 ms recorded, 10 ms left
+        val before = capture.elapsedReads
+        advanceTimeBy(400)
+        runCurrent()                         // t = 1390: a 10 ms poll would have read the clock about forty times
+        assertTrue("clock reads while paused: ${capture.elapsedReads - before}", capture.elapsedReads - before <= 2)
+        capture.resume()
+        advanceTimeBy(300)
+        runCurrent()
+        assertFalse(capture.isRecording)
+    }
+
+    @Test fun `a claimed take is limited from its own start, not from the claim`() = runTest {
+        val capture = FakeCapture()
+        val store = FakeStore()
+        capture.startFromScreen(File("/rec/screen.m4a"))
+        val r = rec(capture = capture, store = store, scope = backgroundScope, capMs = 1_000L)
+        advanceTimeBy(800)
+        runCurrent()
+        assertTrue(r.start())                // claimed at t = 800, 800 ms already recorded
+        advanceTimeBy(300)
+        runCurrent()                         // t = 1100
+        assertFalse(capture.isRecording)
+        assertEquals(1, store.saved.size)
         assertEquals(SaveOutcome.Saved, r.takeCapNotice())
     }
 

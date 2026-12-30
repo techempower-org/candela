@@ -120,7 +120,14 @@ class NoteRecording(
         val s = scope ?: return
         capJob?.cancel()
         capJob = s.launch {
-            delay(capMs)
+            // The limit is on RECORDED time, by the recorder's own clock (paused spans excluded): a paused take is not
+            // stopped early, and a take claimed after it had begun is limited from its own start, not from the claim.
+            while (capture.isRecording) {
+                val left = capMs - (runCatching { capture.elapsedMs() }.getOrDefault(0L))
+                if (left <= 0L) break
+                // a paused take records nothing, so its remaining time does not shrink: look again at a calm pace, not every few ms
+                delay(if (capture.isPaused) maxOf(left, PAUSED_POLL_MS) else left)
+            }
             capStop()
         }
     }
@@ -258,6 +265,9 @@ class NoteRecording(
         return tryDiscard()
     }
 }
+
+/** How often the limit timer looks again at a take that is paused (it records nothing meanwhile). */
+private const val PAUSED_POLL_MS: Long = 500L
 
 /** How long a voice-held take may run with no "done" (10 minutes); a later setting replaces this value. */
 const val DEFAULT_CAP_MS: Long = 10 * 60 * 1000L
