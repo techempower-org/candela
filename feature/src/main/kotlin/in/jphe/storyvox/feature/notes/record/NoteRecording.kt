@@ -195,15 +195,20 @@ class NoteRecording(
     private fun tryDiscard(): Boolean {
         if (!stopLock.tryLock()) return false
         try {
-            cancelCap()
-            voiceFile = null
-            voiceStartedFile = null
-            runCatching { capture.discard() }
-            runCatching { foreground.stop() }
+            discardLocked()
         } finally {
             stopLock.unlock()
         }
         return true
+    }
+
+    /** The drop itself: the caller holds [stopLock] (it is not reentrant, so nothing in here may take it). */
+    private fun discardLocked() {
+        cancelCap()
+        voiceFile = null
+        voiceStartedFile = null
+        runCatching { capture.discard() }
+        runCatching { foreground.stop() }
     }
 
     /**
@@ -212,12 +217,17 @@ class NoteRecording(
      */
     suspend fun cancelVoiceTake(): Boolean {
         cancelCap()
-        val started = voiceStartedFile
-        voiceFile = null
-        voiceStartedFile = null
-        if (started != null && capture.isRecording && capture.currentOutput == started) discard()
-        // still recording: a screen take that was only claimed is released here, not dropped
-        return capture.isRecording
+        // Under the save lock: a "done" or limit save that is under way finishes first and leaves nothing recording, so the
+        // caller resumes its book; the answer is what is still recording after this call's own work, never a peek taken
+        // beside a save (one that has stopped the recorder but not yet stored the note would otherwise read "recording").
+        return stopLock.withLock {
+            val started = voiceStartedFile
+            voiceFile = null
+            voiceStartedFile = null
+            if (started != null && capture.isRecording && capture.currentOutput == started) discardLocked()
+            // still recording: a screen take that was only claimed is released here, not dropped
+            capture.isRecording
+        }
     }
 
     /**

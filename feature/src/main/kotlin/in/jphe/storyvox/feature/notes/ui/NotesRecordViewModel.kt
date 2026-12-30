@@ -193,10 +193,16 @@ class NotesRecordViewModel @Inject constructor(
     private fun startTicker() {
         ticker?.cancel()
         ticker = viewModelScope.launch {
+            // the take the bars belong to: a different one (the voice side stopped one and started another between two
+            // ticks) starts the waveform again
+            var seen: File? = audioRecorder.currentOutput
             while (isActive) {
                 delay(TICK_MS)
                 if (audioRecorder.isRecording) {
                     if (_uiState.value.isSaving) continue
+                    val out = audioRecorder.currentOutput
+                    val newTake = out != seen
+                    seen = out
                     val paused = audioRecorder.isPaused
                     val amp = if (paused) 0f else AudioRecorder.normalizeAmplitude(audioRecorder.maxAmplitude)
                     val elapsed = audioRecorder.elapsedMs()
@@ -205,12 +211,15 @@ class NotesRecordViewModel @Inject constructor(
                             isRecording = true,
                             isPaused = paused,
                             elapsedMs = elapsed,
-                            amplitudes = (s.amplitudes + amp).takeLast(MAX_BARS),
+                            amplitudes = ((if (newTake) emptyList() else s.amplitudes) + amp).takeLast(MAX_BARS),
                         )
                     }
-                } else if (_uiState.value.isRecording) {
-                    // the take ended elsewhere (a voice "done", the time limit, a Close): the screen stops showing it
-                    _uiState.value = RecordUiState()
+                } else {
+                    seen = null
+                    if (_uiState.value.isRecording) {
+                        // the take ended elsewhere (a voice "done", the time limit, a Close): the screen stops showing it
+                        _uiState.value = RecordUiState()
+                    }
                 }
             }
         }
