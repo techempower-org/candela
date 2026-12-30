@@ -189,6 +189,13 @@ class PlayerVoiceHands @Inject constructor(
                 ok = briefingQueue.startWith(items = FeedLogic.queue(rows), startIndex = 0, advanceOnChapterDone = true)
             }
             VoiceCommand.AddThis -> ok = false   // hear() turns it into AddToLibrary; never performed as is
+            is VoiceCommand.AddThisToShelf -> ok = false   // hear() turns it into AddToShelf; never performed as is
+            is VoiceCommand.AddToShelf -> ok = addToShelfChecked(
+                command.fictionId, command.shelf,
+                { id -> libraryRepo.snapshot().any { it.id == id } },
+                { id, s -> shelfRepo.add(id, s) },
+                { id, s -> s in shelfRepo.shelvesForFiction(id) },
+            )
             is VoiceCommand.AddToLibrary -> ok = addToLibraryChecked(command.fictionId, { fictions.addToLibrary(it) }, { id -> libraryRepo.snapshot().any { it.id == id } })
             is VoiceCommand.PlayTitle -> {
                 var t = resolver.targetForBook(command.fictionId)
@@ -297,6 +304,19 @@ internal suspend fun listenOnceFrom(
 internal suspend fun addToLibraryChecked(id: String, add: suspend (String) -> Unit, isInLibrary: suspend (String) -> Boolean): Boolean {
     add(id)
     return isInLibrary(id)
+}
+
+/** #1909: shelve the book, but only a book that is in the library (a shelf row of any other would never show), and say it worked only if the row is there afterwards. */
+internal suspend fun addToShelfChecked(
+    id: String,
+    shelf: Shelf,
+    inLibrary: suspend (String) -> Boolean,
+    add: suspend (String, Shelf) -> Unit,
+    onShelf: suspend (String, Shelf) -> Boolean,
+): Boolean {
+    if (!inLibrary(id)) return false
+    add(id, shelf)
+    return onShelf(id, shelf)
 }
 
 /** #1909: the three shelves in their own order, each with the library books on it; a failed read throws. */
