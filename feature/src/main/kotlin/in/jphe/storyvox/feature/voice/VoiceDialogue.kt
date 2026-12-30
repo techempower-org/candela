@@ -1,5 +1,7 @@
 package `in`.jphe.storyvox.feature.voice
 
+import `in`.jphe.storyvox.data.db.entity.Shelf
+
 /**
  * Voice-first slice 1 (Flow 5949d2d0, umbrella #1907-#1914): the pure half of the voice loop.
  * The loop is: wake (headset double press or a hold-to-talk tile) -> listen -> [VoiceDialogue.hear]
@@ -44,6 +46,10 @@ sealed interface VoiceCommand {
     data object AddThis : VoiceCommand
     /** #1909: put this book in the library. */
     data class AddToLibrary(val fictionId: String, val title: String) : VoiceCommand
+    /** #1909: "take this off my wishlist", as heard; [VoiceDialogue.hear] turns it into [RemoveFromShelf] for the book playing. */
+    data class RemoveThisFromShelf(val shelf: Shelf) : VoiceCommand
+    /** #1909: take this book off a shelf. */
+    data class RemoveFromShelf(val fictionId: String, val title: String, val shelf: Shelf) : VoiceCommand
     /** Slice 3: play a library book picked by title. */
     data class PlayTitle(val fictionId: String, val title: String) : VoiceCommand
 }
@@ -409,6 +415,8 @@ object VoiceDialogue {
         is VoiceCommand.PlayTitle -> "Play ${c.title}. Say yes."
         is VoiceCommand.AddToLibrary -> "Add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library. Say yes."
         VoiceCommand.AddThis -> error("AddThis is turned into AddToLibrary by hear")
+        is VoiceCommand.RemoveThisFromShelf -> error("RemoveThisFromShelf is turned into RemoveFromShelf by hear")
+        is VoiceCommand.RemoveFromShelf -> ""
         VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
     }
@@ -438,6 +446,8 @@ object VoiceDialogue {
         is VoiceCommand.PlayTitle -> "Playing ${c.title}."
         is VoiceCommand.AddToLibrary -> "Added ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
         VoiceCommand.AddThis -> ""
+        is VoiceCommand.RemoveThisFromShelf -> ""
+        is VoiceCommand.RemoveFromShelf -> ""
         VoiceCommand.ResumeLast -> "Continuing where you left off."
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
     }
