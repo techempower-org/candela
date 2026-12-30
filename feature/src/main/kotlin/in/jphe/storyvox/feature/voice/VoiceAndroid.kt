@@ -312,6 +312,7 @@ internal suspend fun addToShelfChecked(
     add: suspend (String, Shelf) -> Unit,
     onShelf: suspend (String, Shelf) -> Boolean,
 ): Boolean {
+    if (!inLibrary(id)) return false
     add(id, shelf)
     return onShelf(id, shelf)
 }
