@@ -220,7 +220,7 @@ class NoteRecording(
         // Under the save lock: a "done" or limit save that is under way finishes first and leaves nothing recording, so the
         // caller resumes its book; the answer is what is still recording after this call's own work, never a peek taken
         // beside a save (one that has stopped the recorder but not yet stored the note would otherwise read "recording").
-        return run {
+        return stopLock.withLock {
             val started = voiceStartedFile
             voiceFile = null
             voiceStartedFile = null
