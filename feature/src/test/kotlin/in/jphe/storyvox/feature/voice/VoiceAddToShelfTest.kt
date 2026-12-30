@@ -135,4 +135,14 @@ class VoiceAddToShelfTest {
         VoiceLoop(Ears("add this to my wishlist"), h).runOnce()
         assertEquals(listOf("pauseNarr", "say:Nothing is playing to add.", "resumeNarr"), h.log)
     }
+
+    @Test fun `silence, a no or an unrelated word never reaches the hands`() = runBlocking {
+        for (answer in listOf(null, "", "maybe", "no", "nope", "not now")) {
+            val h = Hands(playing)
+            VoiceLoop(Ears("add this to my wishlist", answer), h).runOnce()
+            assertTrue("answer $answer", h.log.none { it.startsWith("do:") })
+            assertTrue("answer $answer", h.log.contains("say:${VoiceDialogue.CANCELLED}"))
+            assertEquals("answer $answer", "resumeNarr", h.log.last())
+        }
+    }
 }
