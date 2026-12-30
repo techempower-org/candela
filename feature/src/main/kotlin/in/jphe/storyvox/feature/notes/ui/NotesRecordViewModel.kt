@@ -80,6 +80,8 @@ class NotesRecordViewModel @Inject constructor(
     val events: Flow<RecordEvent> = _events.receiveAsFlow()
 
     private var ticker: Job? = null
+    /** Start was refused because a voice save was under way: the saving state is ours to clear when that save is done. */
+    private var waitingOnVoiceSave = false
 
     init {
         // VM recreated (e.g. rotation) while a take is still running in the
@@ -108,9 +110,18 @@ class NotesRecordViewModel @Inject constructor(
             startFgs()
             audioRecorder.start(file).also { if (!it) stopFgs() }
         }
-        if (!opened) {
-            _uiState.value = RecordUiState()
-            return
+        when (opened) {
+            null -> {
+                // busy, not silent: the saving state disables the record button until the voice save is done (the ticker clears it)
+                waitingOnVoiceSave = true
+                _uiState.value = RecordUiState(isSaving = true)
+                return
+            }
+            false -> {
+                _uiState.value = RecordUiState()
+                return
+            }
+            true -> Unit
         }
         _uiState.value = RecordUiState(isRecording = true)
     }
@@ -201,6 +212,10 @@ class NotesRecordViewModel @Inject constructor(
             var seen: File? = audioRecorder.currentOutput
             while (isActive) {
                 delay(TICK_MS)
+                if (waitingOnVoiceSave && !noteRecording.saveInProgress()) {
+                    waitingOnVoiceSave = false
+                    _uiState.update { it.copy(isSaving = false) }
+                }
                 if (audioRecorder.isRecording) {
                     if (_uiState.value.isSaving) continue
                     val out = audioRecorder.currentOutput
