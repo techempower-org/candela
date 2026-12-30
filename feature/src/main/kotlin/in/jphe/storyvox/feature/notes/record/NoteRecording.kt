@@ -190,6 +190,7 @@ class NoteRecording(
      * never waits on anything slower than that start.
      */
     fun tryOpenScreenTake(open: () -> Boolean): Boolean? {
+        if (!stopLock.tryLock()) return null
         try {
             return open()
         } finally {
