@@ -122,11 +122,7 @@ class NoteRecording(
         capJob = s.launch {
             // The limit is on RECORDED time, by the recorder's own clock (paused spans excluded): a paused take is not
             // stopped early, and a take claimed after it had begun is limited from its own start, not from the claim.
-            while (capture.isRecording) {
-                val left = capMs - (runCatching { capture.elapsedMs() }.getOrDefault(0L))
-                if (left <= 0L) break
-                delay(left)
-            }
+            delay(capMs)
             capStop()
         }
     }
