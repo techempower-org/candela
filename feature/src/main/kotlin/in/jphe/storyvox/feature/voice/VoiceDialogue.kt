@@ -337,7 +337,7 @@ object VoiceDialogue {
     fun shelvesTurn(shelves: List<VoiceShelf>): VoiceTurn {
         if (shelves.isEmpty()) return VoiceTurn.Say("You have no shelves.")
         val parts = shelves.map { s ->
-            val name = s.name.trim().take(MAX_TITLE_CHARS).trimEnd().ifEmpty { "an unnamed shelf" }
+            val name = s.name.take(MAX_TITLE_CHARS).trim().ifEmpty { "an unnamed shelf" }
             "$name, " + when (s.count) { 0 -> "no books"; 1 -> "1 book"; else -> "${s.count} books" }
         }
         val list = if (parts.size <= 4) parts.joinToString("; ") else parts.take(4).joinToString("; ") + " and ${parts.size - 4} more"
