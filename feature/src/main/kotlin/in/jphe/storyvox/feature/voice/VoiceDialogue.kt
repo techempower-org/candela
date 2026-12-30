@@ -158,6 +158,9 @@ object VoiceCommandParser {
             // #1909: normalise drops my / the / a / to / for, so "list my sources" is "list sources"
             "what sources are on", "which sources are on", "what sources are switched on", "which sources are switched on",
             "what sources do i have", "which sources do i have", "list sources", "read sources" -> return VoiceCommand.ReadSources
+            // #1909: normalise drops my / the / a / on / to, so "what's on my shelves" is "what s on shelves" (and "on" is not dropped)
+            "what shelves do i have", "which shelves do i have", "what shelves are there", "list shelves", "read shelves",
+            "what s on shelves", "whats on shelves", "what is on shelves" -> return VoiceCommand.ReadShelves
             // #1911: normalise drops a / my / the, so "take a note" is "take note" and "save my note" is "save note"
             "take note", "make note", "start note", "new note", "record note" -> return VoiceCommand.TakeNote
             "done", "stop note", "finish note", "save note", "end note", "stop recording" -> return VoiceCommand.StopNote
@@ -331,7 +334,15 @@ object VoiceDialogue {
         return VoiceTurn.Say("You have ${names.size} ${if (names.size == 1) "book" else "books"}: $list.")
     }
     /** #1909: the spoken answer to "what shelves do I have". */
-    fun shelvesTurn(shelves: List<VoiceShelf>): VoiceTurn = VoiceTurn.Say("")
+    fun shelvesTurn(shelves: List<VoiceShelf>): VoiceTurn {
+        if (shelves.isEmpty()) return VoiceTurn.Say("You have no shelves.")
+        val parts = shelves.map { s ->
+            val name = s.name.trim().take(MAX_TITLE_CHARS).trimEnd().ifEmpty { "an unnamed shelf" }
+            "$name, " + when (s.count) { 0 -> "no books"; 1 -> "1 book"; else -> "${s.count} books" }
+        }
+        val list = if (parts.size <= 4) parts.joinToString("; ") else parts.take(4).joinToString("; ") + " and ${parts.size - 4} more"
+        return VoiceTurn.Say("Your shelves: $list.")
+    }
     /** #1909: the spoken answer to "what sources are on". */
     fun sourcesTurn(names: List<String>): VoiceTurn {
         if (names.isEmpty()) return VoiceTurn.Say("No sources are switched on.")

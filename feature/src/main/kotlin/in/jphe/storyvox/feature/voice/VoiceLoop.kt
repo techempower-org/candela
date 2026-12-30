@@ -225,6 +225,12 @@ class VoiceLoop(
                 hands.speak(if (library == null) VoiceDialogue.FAILED else (VoiceDialogue.libraryTurn(library) as VoiceTurn.Say).text)
                 return
             }
+            if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadShelves) {
+                // a question about the shelves: answered from the library's shelves, no yes (#1909)
+                val shelves = try { hands.shelves() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
+                hands.speak(if (shelves == null) VoiceDialogue.FAILED else (VoiceDialogue.shelvesTurn(shelves) as VoiceTurn.Say).text)
+                return
+            }
             if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadSources) {
                 // a question about the sources: answered from the settings, no yes (#1909)
                 val names = try { hands.sourceNames() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
