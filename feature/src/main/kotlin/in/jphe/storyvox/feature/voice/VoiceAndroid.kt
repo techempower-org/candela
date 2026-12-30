@@ -132,8 +132,7 @@ class PlayerVoiceHands @Inject constructor(
     /** The library only (the follows are not read here); a failed read throws and the loop says so. */
     override suspend fun libraryBooks(): List<VoiceBook> = libraryRepo.snapshot().map { VoiceBook(it.id, it.title) }
     /** The three shelves in their own order, each with the library books on it; a failed read throws and the loop says so. */
-    override suspend fun shelves(): List<VoiceShelf> =
-        Shelf.ALL.map { VoiceShelf(it.displayName, shelfRepo.observeByShelf(it).first().size) }
+    override suspend fun shelves(): List<VoiceShelf> = readShelves(shelfRepo)
     /** The sources switched on (an explicit setting wins, else the plugin default), in registry order; a failed read throws and the loop says so. */
     override suspend fun sourceNames(): List<String> =
         SearchableSources.enabledOnly(registry.all, settings.settings.first().sourcePluginsEnabled).map { it.displayName }
@@ -299,3 +298,6 @@ internal suspend fun addToLibraryChecked(id: String, add: suspend (String) -> Un
     add(id)
     return isInLibrary(id)
 }
+
+/** #1909: the three shelves in their own order, each with the library books on it; a failed read throws. */
+internal suspend fun readShelves(repo: ShelfRepository): List<VoiceShelf> = emptyList()

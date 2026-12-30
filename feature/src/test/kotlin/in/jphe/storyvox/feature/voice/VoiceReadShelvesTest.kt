@@ -9,7 +9,7 @@ import org.junit.Test
 /** #1909 (voice-first, shelves): "what shelves do I have" is a spoken answer with the count on each, read-only, no yes needed. */
 class VoiceReadShelvesTest {
     @Test fun `shelf question phrases are the ReadShelves command, not a title query`() {
-        for (p in listOf("what shelves do I have", "which shelves do I have", "what shelves are there", "list my shelves", "read my shelves", "please list the shelves", "what's on my shelves", "what is on my shelves")) {
+        for (p in listOf("what shelves do I have", "which shelves do I have", "what shelves are there", "list my shelves", "read my shelves", "please list the shelves", "what's on my shelves", "whats on my shelves", "what is on my shelves")) {
             assertEquals("heard $p", VoiceCommand.ReadShelves, VoiceCommandParser.parse(p))
             assertNull("heard $p", VoiceCommandParser.titleQuery(p))
         }
@@ -45,6 +45,17 @@ class VoiceReadShelvesTest {
         val t = VoiceDialogue.shelvesTurn(listOf(VoiceShelf("x".repeat(200), 3))) as VoiceTurn.Say
         assertEquals("Your shelves: ${"x".repeat(VoiceDialogue.MAX_TITLE_CHARS)}, 3 books.", t.text)
         assertEquals(VoiceTurn.Say("Your shelves: an unnamed shelf, 1 book; Read, no books."), VoiceDialogue.shelvesTurn(listOf(VoiceShelf("  ", 1), VoiceShelf("Read", 0))))
+    }
+
+    @Test fun `a long name with spaces around it is trimmed before it is cut`() {
+        val t = VoiceDialogue.shelvesTurn(listOf(VoiceShelf("     " + "x".repeat(200), 3))) as VoiceTurn.Say
+        assertEquals("Your shelves: ${"x".repeat(VoiceDialogue.MAX_TITLE_CHARS)}, 3 books.", t.text)
+    }
+
+    @Test fun `exactly four shelves are all named and a fifth is counted`() {
+        val four = listOf("A", "B", "C", "D").map { VoiceShelf(it, 1) }
+        assertEquals(VoiceTurn.Say("Your shelves: A, 1 book; B, 1 book; C, 1 book; D, 1 book."), VoiceDialogue.shelvesTurn(four))
+        assertEquals(VoiceTurn.Say("Your shelves: A, 1 book; B, 1 book; C, 1 book; D, 1 book and 1 more."), VoiceDialogue.shelvesTurn(four + VoiceShelf("E", 1)))
     }
 
     private class Hands(val shelves: List<VoiceShelf> = emptyList(), val throwOnShelves: Boolean = false) : VoiceHands {
