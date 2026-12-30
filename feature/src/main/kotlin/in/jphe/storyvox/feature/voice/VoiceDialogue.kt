@@ -34,6 +34,8 @@ sealed interface VoiceCommand {
     data object ReadLibrary : VoiceCommand
     /** #1909: read the switched-on sources aloud (a question, never confirmed). */
     data object ReadSources : VoiceCommand
+    /** #1909: read the shelves and how many books are on each aloud (a question, never confirmed). */
+    data object ReadShelves : VoiceCommand
     /** #1911: start recording a note. Handled by the loop through a [NoteRecorder], never confirmed. */
     data object TakeNote : VoiceCommand
     /** #1911: stop and save the note being recorded. */
@@ -50,12 +52,19 @@ sealed interface VoiceCommand {
     data class RemoveThisFromShelf(val shelf: Shelf) : VoiceCommand
     /** #1909: take this book off a shelf. */
     data class RemoveFromShelf(val fictionId: String, val title: String, val shelf: Shelf) : VoiceCommand
+    /** #1909: "add this to my wishlist", as heard; [VoiceDialogue.hear] turns it into [AddToShelf] for the book playing. */
+    data class AddThisToShelf(val shelf: Shelf) : VoiceCommand
+    /** #1909: put this book on a shelf (it must be in the library, or its shelf row would never show). */
+    data class AddToShelf(val fictionId: String, val title: String, val shelf: Shelf) : VoiceCommand
     /** Slice 3: play a library book picked by title. */
     data class PlayTitle(val fictionId: String, val title: String) : VoiceCommand
 }
 
 /** A library book the voice loop may name. */
 data class VoiceBook(val id: String, val title: String)
+
+/** A shelf and how many library books are on it, for the spoken answer. */
+data class VoiceShelf(val name: String, val count: Int)
 
 /** What a spoken title matched in the library. */
 sealed interface TitleChoice {
@@ -121,6 +130,9 @@ object VoiceCommandParser {
 
     private val SHELF_REMOVE = Regex("(?:remove|take|delete) (?:this|it|this book) (?:from|off) (reading|read|wishlist|wish list)(?: shelf)?")
     private fun shelfFromWord(word: String): Shelf = when (word) { "reading" -> Shelf.Reading; "read" -> Shelf.Read; else -> Shelf.Wishlist }
+    private val SHELF_ADD = Regex("(?:add|put|save) (?:this|it|this book)(?: (?:on|in))? (reading|read|wishlist|wish list)(?: shelf)?")
+    private val SHELF_MARK_READ = Regex("mark (?:this|it|this book) as read")
+    private fun shelfNamed(word: String): Shelf = when (word) { "reading" -> Shelf.Reading; "read" -> Shelf.Read; else -> Shelf.Wishlist }
 
     fun normalise(raw: String): String =
         raw.lowercase().replace("now playing", "what is playing").replace(Regex("[^a-z0-9. ]"), " ").replace(Regex("\\.(?!\\d)|(?<!\\d)\\."), " ").trim().split(Regex("\\s+"))
@@ -139,6 +151,9 @@ object VoiceCommandParser {
         val t = normalise(raw.lowercase().replace(Regex("\\bfor you\\b"), "foryou"))
         // #1909: normalise drops my / the / a / to, so "take this off my wishlist" is "take this off wishlist"; "this" or "it" is required
         SHELF_REMOVE.matchEntire(t)?.let { m -> return VoiceCommand.RemoveThisFromShelf(shelfFromWord(m.groupValues[1])) }
+        // #1909: normalise drops my / the / a / to, so "add this to my wishlist" is "add this wishlist" and "put this on the read shelf" is "put this on read shelf"
+        SHELF_ADD.matchEntire(t)?.let { m -> return VoiceCommand.AddThisToShelf(shelfNamed(m.groupValues[1])) }
+        SHELF_MARK_READ.matchEntire(t)?.let { return VoiceCommand.AddThisToShelf(Shelf.Read) }
         when (t) {
             "play", "resume", "continue", "start", "keep going", "go" -> return VoiceCommand.Play
             "pause", "stop", "hold on", "wait" -> return VoiceCommand.Pause
@@ -164,6 +179,9 @@ object VoiceCommandParser {
             // #1909: normalise drops my / the / a / to / for, so "list my sources" is "list sources"
             "what sources are on", "which sources are on", "what sources are switched on", "which sources are switched on",
             "what sources do i have", "which sources do i have", "list sources", "read sources" -> return VoiceCommand.ReadSources
+            // #1909: normalise drops my / the / a / on / to, so "what's on my shelves" is "what s on shelves" (and "on" is not dropped)
+            "what shelves do i have", "which shelves do i have", "what shelves are there", "list shelves", "read shelves",
+            "what s on shelves", "whats on shelves", "what is on shelves" -> return VoiceCommand.ReadShelves
             // #1911: normalise drops a / my / the, so "take a note" is "take note" and "save my note" is "save note"
             "take note", "make note", "start note", "new note", "record note" -> return VoiceCommand.TakeNote
             "done", "stop note", "finish note", "save note", "end note", "stop recording" -> return VoiceCommand.StopNote
@@ -302,6 +320,11 @@ object VoiceDialogue {
                 if (id.isEmpty()) VoiceTurn.Say(NOTHING_TO_REMOVE)
                 else VoiceCommand.RemoveFromShelf(id, facts.fictionTitle?.takeIf { it.isNotBlank() } ?: "this book", cmd.shelf).let { VoiceTurn.Confirm(repeatBack(it), it) }
             }
+            is VoiceCommand.AddThisToShelf -> {
+                val id = facts.fictionId?.trim().orEmpty()
+                if (id.isEmpty()) VoiceTurn.Say(NOTHING_TO_ADD)
+                else VoiceCommand.AddToShelf(id, facts.fictionTitle?.takeIf { it.isNotBlank() } ?: "this book", cmd.shelf).let { VoiceTurn.Confirm(repeatBack(it), it) }
+            }
             VoiceCommand.TakeNote, VoiceCommand.StopNote -> VoiceTurn.Say(NOTE_VIA_LOOP_ONLY)
             else -> VoiceTurn.Confirm(repeatBack(cmd), cmd)
         }
@@ -313,6 +336,7 @@ object VoiceDialogue {
         is VoiceCommand.PlayTitle -> "Sorry, I could not play ${c.title}."
         is VoiceCommand.AddToLibrary -> "I could not add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
         is VoiceCommand.RemoveFromShelf -> "I could not take ${c.title.take(MAX_TITLE_CHARS).trimEnd()} off your ${c.shelf.displayName} shelf."
+        is VoiceCommand.AddToShelf -> "I could not put ${c.title.take(MAX_TITLE_CHARS).trimEnd()} on your ${c.shelf.displayName} shelf."
         VoiceCommand.ResumeLast -> "I could not find anything to continue."
         else -> FAILED
     }
@@ -342,6 +366,16 @@ object VoiceDialogue {
             else -> names.take(3).joinToString(", ") + " and ${names.size - 3} more"
         }
         return VoiceTurn.Say("You have ${names.size} ${if (names.size == 1) "book" else "books"}: $list.")
+    }
+    /** #1909: the spoken answer to "what shelves do I have". */
+    fun shelvesTurn(shelves: List<VoiceShelf>): VoiceTurn {
+        if (shelves.isEmpty()) return VoiceTurn.Say("You have no shelves.")
+        val parts = shelves.map { s ->
+            val name = s.name.trim().take(MAX_TITLE_CHARS).trimEnd().ifEmpty { "an unnamed shelf" }
+            "$name, " + when (s.count) { 0 -> "no books"; 1 -> "1 book"; else -> "${s.count} books" }
+        }
+        val list = if (parts.size <= 4) parts.joinToString("; ") else parts.take(4).joinToString("; ") + " and ${parts.size - 4} more"
+        return VoiceTurn.Say("Your shelves: $list.")
     }
     /** #1909: the spoken answer to "what sources are on". */
     fun sourcesTurn(names: List<String>): VoiceTurn {
@@ -429,8 +463,10 @@ object VoiceDialogue {
         VoiceCommand.AddThis -> error("AddThis is turned into AddToLibrary by hear")
         is VoiceCommand.RemoveThisFromShelf -> error("RemoveThisFromShelf is turned into RemoveFromShelf by hear")
         is VoiceCommand.RemoveFromShelf -> "Take ${c.title.take(MAX_TITLE_CHARS).trimEnd()} off your ${c.shelf.displayName} shelf. Say yes."
+        is VoiceCommand.AddThisToShelf -> error("AddThisToShelf is turned into AddToShelf by hear")
+        is VoiceCommand.AddToShelf -> "Put ${c.title.take(MAX_TITLE_CHARS).trimEnd()} on your ${c.shelf.displayName} shelf. Say yes."
         VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
-        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.ReadShelves, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
     }
 
     /** The resume repeat-back, naming the book when its title is known so a stale record is caught before the yes. */
@@ -460,8 +496,10 @@ object VoiceDialogue {
         VoiceCommand.AddThis -> ""
         is VoiceCommand.RemoveThisFromShelf -> ""
         is VoiceCommand.RemoveFromShelf -> "Took ${c.title.take(MAX_TITLE_CHARS).trimEnd()} off your ${c.shelf.displayName} shelf."
+        is VoiceCommand.AddThisToShelf -> ""
+        is VoiceCommand.AddToShelf -> "Put ${c.title.take(MAX_TITLE_CHARS).trimEnd()} on your ${c.shelf.displayName} shelf."
         VoiceCommand.ResumeLast -> "Continuing where you left off."
-        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.ReadShelves, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
     }
 
     private fun fmt(s: Float): String = if (s == s.toInt().toFloat()) s.toInt().toString() else "%.2f".format(s).trimEnd('0')
