@@ -156,7 +156,7 @@ object VoiceCommandParser {
             "what sources are on", "which sources are on", "what sources are switched on", "which sources are switched on",
             "what sources do i have", "which sources do i have", "list sources", "read sources" -> return VoiceCommand.ReadSources
             // #1909: normalise drops my / the / a, so "what's in my follows" is "what s in follows"
-            "what am i following", "what do i follow", "which books do i follow", "which fictions do i follow",
+            "what do i follow", "which books do i follow", "which fictions do i follow",
             "list follows", "read follows", "what s in follows", "whats in follows" -> return VoiceCommand.ReadFollows
             // #1911: normalise drops a / my / the, so "take a note" is "take note" and "save my note" is "save note"
             "take note", "make note", "start note", "new note", "record note" -> return VoiceCommand.TakeNote
