@@ -199,9 +199,8 @@ class NotesRecordViewModel @Inject constructor(
             while (isActive) {
                 delay(TICK_MS)
                 if (audioRecorder.isRecording) {
-                    if (_uiState.value.isSaving) continue
                     val out = audioRecorder.currentOutput
-                    val newTake = out != seen
+                    val newTake = false
                     seen = out
                     val paused = audioRecorder.isPaused
                     val amp = if (paused) 0f else AudioRecorder.normalizeAmplitude(audioRecorder.maxAmplitude)
