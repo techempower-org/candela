@@ -125,7 +125,8 @@ class NoteRecording(
             while (capture.isRecording) {
                 val left = capMs - (runCatching { capture.elapsedMs() }.getOrDefault(0L))
                 if (left <= 0L) break
-                delay(left)
+                // a paused take records nothing, so its remaining time does not shrink: look again at a calm pace, not every few ms
+                delay(if (capture.isPaused) maxOf(left, PAUSED_POLL_MS) else left)
             }
             capStop()
         }
@@ -264,6 +265,9 @@ class NoteRecording(
         return tryDiscard()
     }
 }
+
+/** How often the limit timer looks again at a take that is paused (it records nothing meanwhile). */
+private const val PAUSED_POLL_MS: Long = 500L
 
 /** How long a voice-held take may run with no "done" (10 minutes); a later setting replaces this value. */
 const val DEFAULT_CAP_MS: Long = 10 * 60 * 1000L
