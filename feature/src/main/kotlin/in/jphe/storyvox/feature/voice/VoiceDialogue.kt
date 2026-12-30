@@ -340,7 +340,7 @@ object VoiceDialogue {
             val name = s.name.trim().take(MAX_TITLE_CHARS).trimEnd().ifEmpty { "an unnamed shelf" }
             "$name, " + when (s.count) { 0 -> "no books"; 1 -> "1 book"; else -> "${s.count} books" }
         }
-        val list = if (parts.size < 4) parts.joinToString("; ") else parts.take(4).joinToString("; ") + " and ${parts.size - 4} more"
+        val list = if (parts.size <= 4) parts.joinToString("; ") else parts.take(4).joinToString("; ") + " and ${parts.size - 4} more"
         return VoiceTurn.Say("Your shelves: $list.")
     }
     /** #1909: the spoken answer to "what sources are on". */
