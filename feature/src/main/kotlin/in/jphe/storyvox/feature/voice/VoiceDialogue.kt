@@ -346,7 +346,7 @@ object VoiceDialogue {
             names.size == 1 -> names[0]
             names.size == 2 -> "${names[0]} and ${names[1]}"
             names.size == 3 -> names.dropLast(1).joinToString(", ") + " and " + names.last()
-            else -> names.take(3).joinToString(", ") + " and ${names.size - 3} more"
+            else -> names.take(3).joinToString(", ") + " and ${names.size - 2} more"
         }
         return VoiceTurn.Say("You follow ${names.size} ${if (names.size == 1) "book" else "books"}: $list.")
     }
