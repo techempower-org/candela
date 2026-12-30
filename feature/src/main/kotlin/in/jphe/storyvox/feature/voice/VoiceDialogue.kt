@@ -119,6 +119,10 @@ object VoiceCommandParser {
         "sixty" to 60, "ninety" to 90,
     )
 
+    private val SHELF_ADD = Regex("(?:add|put|save) (?:this|it|this book)(?: (?:on|in))? (reading|read|wishlist)(?: shelf)?")
+    private val SHELF_MARK_READ = Regex("mark (?:this|it|this book) as read")
+    private fun shelfNamed(word: String): Shelf = when (word) { "reading" -> Shelf.Reading; "read" -> Shelf.Read; else -> Shelf.Wishlist }
+
     fun normalise(raw: String): String =
         raw.lowercase().replace("now playing", "what is playing").replace(Regex("[^a-z0-9. ]"), " ").replace(Regex("\\.(?!\\d)|(?<!\\d)\\."), " ").trim().split(Regex("\\s+"))
             .filter { it.isNotEmpty() && it !in FILLER }.joinToString(" ")
@@ -134,6 +138,9 @@ object VoiceCommandParser {
     private fun parseEnglish(raw: String): VoiceCommand? {
         // "for" is a filler word, so "for you" is joined before normalising or it would vanish
         val t = normalise(raw.lowercase().replace(Regex("\\bfor you\\b"), "foryou"))
+        // #1909: normalise drops my / the / a / to, so "add this to my wishlist" is "add this wishlist" and "put this on the read shelf" is "put this on read shelf"
+        SHELF_ADD.matchEntire(t)?.let { m -> return VoiceCommand.AddThisToShelf(shelfNamed(m.groupValues[1])) }
+        SHELF_MARK_READ.matchEntire(t)?.let { return VoiceCommand.AddThisToShelf(Shelf.Read) }
         when (t) {
             "play", "resume", "continue", "start", "keep going", "go" -> return VoiceCommand.Play
             "pause", "stop", "hold on", "wait" -> return VoiceCommand.Pause
@@ -291,6 +298,11 @@ object VoiceDialogue {
                 if (id.isEmpty()) VoiceTurn.Say(NOTHING_TO_ADD)
                 else VoiceCommand.AddToLibrary(id, facts.fictionTitle?.takeIf { it.isNotBlank() } ?: "this book").let { VoiceTurn.Confirm(repeatBack(it), it) }
             }
+            is VoiceCommand.AddThisToShelf -> {
+                val id = facts.fictionId?.trim().orEmpty()
+                if (id.isEmpty()) VoiceTurn.Say(NOTHING_TO_ADD)
+                else VoiceCommand.AddToShelf(id, facts.fictionTitle?.takeIf { it.isNotBlank() } ?: "this book", cmd.shelf).let { VoiceTurn.Confirm(repeatBack(it), it) }
+            }
             VoiceCommand.TakeNote, VoiceCommand.StopNote -> VoiceTurn.Say(NOTE_VIA_LOOP_ONLY)
             else -> VoiceTurn.Confirm(repeatBack(cmd), cmd)
         }
@@ -301,6 +313,7 @@ object VoiceDialogue {
         VoiceCommand.PlayFeed -> "Your feed is empty."
         is VoiceCommand.PlayTitle -> "Sorry, I could not play ${c.title}."
         is VoiceCommand.AddToLibrary -> "I could not add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
+        is VoiceCommand.AddToShelf -> "I could not put ${c.title.take(MAX_TITLE_CHARS).trimEnd()} on your ${c.shelf.displayName} shelf."
         VoiceCommand.ResumeLast -> "I could not find anything to continue."
         else -> FAILED
     }
@@ -416,7 +429,7 @@ object VoiceDialogue {
         is VoiceCommand.AddToLibrary -> "Add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library. Say yes."
         VoiceCommand.AddThis -> error("AddThis is turned into AddToLibrary by hear")
         is VoiceCommand.AddThisToShelf -> error("AddThisToShelf is turned into AddToShelf by hear")
-        is VoiceCommand.AddToShelf -> ""
+        is VoiceCommand.AddToShelf -> "Put ${c.title.take(MAX_TITLE_CHARS).trimEnd()} on your ${c.shelf.displayName} shelf. Say yes."
         VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
     }
@@ -447,7 +460,7 @@ object VoiceDialogue {
         is VoiceCommand.AddToLibrary -> "Added ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
         VoiceCommand.AddThis -> ""
         is VoiceCommand.AddThisToShelf -> ""
-        is VoiceCommand.AddToShelf -> ""
+        is VoiceCommand.AddToShelf -> "Put ${c.title.take(MAX_TITLE_CHARS).trimEnd()} on your ${c.shelf.displayName} shelf."
         VoiceCommand.ResumeLast -> "Continuing where you left off."
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
     }
