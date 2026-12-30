@@ -740,6 +740,20 @@ kotlin {
     }
 }
 
+// Hilt's compiler reads Kotlin metadata through kotlin-metadata-jvm, which refuses metadata newer than its own version plus
+// one minor ("Provided Metadata instance has version 2.5.0, while maximum supported version is 2.4.0", #1961). Hilt 2.61
+// resolves 2.3.21 on the configurations the Hilt plugin builds its javac processor path from (hiltAnnotationProcessor<Variant>):
+// keep that one on the Kotlin version this build compiles with. Drop this when the Hilt release in use ships a reader that new.
+configurations.configureEach {
+    if (name.startsWith("hiltAnnotationProcessor")) {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "org.jetbrains.kotlin" && requested.name == "kotlin-metadata-jvm") {
+                useVersion(libs.versions.kotlin.get())
+            }
+        }
+    }
+}
+
 // DIAGNOSTIC (throwaway, #1961): which resolvable configurations that carry an annotation processor resolve kotlin-metadata-jvm
 gradle.taskGraph.whenReady {
     project.configurations.filter { it.isCanBeResolved && Regex("(?i)hilt|ksp|kapt|annotationProcessor").containsMatchIn(it.name) }.forEach { c ->
