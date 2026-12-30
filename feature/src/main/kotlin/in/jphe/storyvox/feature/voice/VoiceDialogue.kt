@@ -313,6 +313,7 @@ object VoiceDialogue {
         VoiceCommand.PlayFeed -> "Your feed is empty."
         is VoiceCommand.PlayTitle -> "Sorry, I could not play ${c.title}."
         is VoiceCommand.AddToLibrary -> "I could not add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
+        is VoiceCommand.AddToShelf -> "I could not put ${c.title.take(MAX_TITLE_CHARS).trimEnd()} on your ${c.shelf.displayName} shelf."
         VoiceCommand.ResumeLast -> "I could not find anything to continue."
         else -> FAILED
     }
