@@ -13,6 +13,7 @@ import `in`.jphe.storyvox.feature.sources.SearchableSources
 import `in`.jphe.storyvox.data.source.FictionSourceIdResolver
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
 import `in`.jphe.storyvox.feature.feed.FeedLogic
+import `in`.jphe.storyvox.data.db.entity.Shelf
 import `in`.jphe.storyvox.data.repository.LibraryRepository
 import `in`.jphe.storyvox.feature.api.UiSpeakOutcome
 import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
@@ -184,6 +185,7 @@ class PlayerVoiceHands @Inject constructor(
                 ok = briefingQueue.startWith(items = FeedLogic.queue(rows), startIndex = 0, advanceOnChapterDone = true)
             }
             VoiceCommand.AddThis -> ok = false   // hear() turns it into AddToLibrary; never performed as is
+            is VoiceCommand.AddThisToShelf, is VoiceCommand.AddToShelf -> ok = false   // stub
             is VoiceCommand.AddToLibrary -> ok = addToLibraryChecked(command.fictionId, { fictions.addToLibrary(it) }, { id -> libraryRepo.snapshot().any { it.id == id } })
             is VoiceCommand.PlayTitle -> {
                 var t = resolver.targetForBook(command.fictionId)
@@ -293,3 +295,12 @@ internal suspend fun addToLibraryChecked(id: String, add: suspend (String) -> Un
     add(id)
     return isInLibrary(id)
 }
+
+/** #1909: shelve the book, but only a book that is in the library (a shelf row of any other would never show), and say it worked only if the row is there afterwards. */
+internal suspend fun addToShelfChecked(
+    id: String,
+    shelf: Shelf,
+    inLibrary: suspend (String) -> Boolean,
+    add: suspend (String, Shelf) -> Unit,
+    onShelf: suspend (String, Shelf) -> Boolean,
+): Boolean = false
