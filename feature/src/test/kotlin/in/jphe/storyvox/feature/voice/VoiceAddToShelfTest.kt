@@ -145,4 +145,24 @@ class VoiceAddToShelfTest {
             assertEquals("answer $answer", "resumeNarr", h.log.last())
         }
     }
+
+    @Test fun `an empty or all-space title is called this book`() {
+        for (title in listOf("", "   ")) {
+            val t = VoiceDialogue.hear("add this to my wishlist", VoicePlayerFacts(title, null, true, 1f, fictionId = "f1")) as VoiceTurn.Confirm
+            assertEquals("title [$title]", "Put this book on your Wishlist shelf. Say yes.", t.text)
+            assertEquals("title [$title]", VoiceCommand.AddToShelf("f1", "this book", Shelf.Wishlist), t.command)
+        }
+    }
+
+    @Test fun `wish list as two words is the wishlist shelf`() {
+        for (p in listOf("add this to my wish list", "put this on my wish list", "save this to my wish list", "add this to my wish list shelf")) {
+            assertEquals("heard $p", VoiceCommand.AddThisToShelf(Shelf.Wishlist), VoiceCommandParser.parse(p))
+        }
+    }
+
+    @Test fun `a shelf with no this or it is not a command, by design: a bare shelf word could be anything`() {
+        for (p in listOf("add to wishlist", "add the book to my wishlist", "add wishlist", "put on my wishlist", "add to read")) {
+            assertNull("heard $p", VoiceCommandParser.parse(p))
+        }
+    }
 }
