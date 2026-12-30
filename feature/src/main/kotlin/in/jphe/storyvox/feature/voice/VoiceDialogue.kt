@@ -119,7 +119,7 @@ object VoiceCommandParser {
         "sixty" to 60, "ninety" to 90,
     )
 
-    private val SHELF_ADD = Regex("(?:add|put|save) (?:(?:this|it|this book) )?(?:(?:on|in) )?(reading|read|wishlist|wish list)(?: shelf)?")
+    private val SHELF_ADD = Regex("(?:add|put|save) (?:this|it|this book)(?: (?:on|in))? (reading|read|wishlist|wish list)(?: shelf)?")
     private val SHELF_MARK_READ = Regex("mark (?:this|it|this book) as read")
     private fun shelfNamed(word: String): Shelf = when (word) { "reading" -> Shelf.Reading; "read" -> Shelf.Read; else -> Shelf.Wishlist }
 
