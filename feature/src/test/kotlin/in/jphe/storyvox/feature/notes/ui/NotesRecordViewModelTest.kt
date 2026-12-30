@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -98,7 +99,10 @@ class NotesRecordViewModelTest {
         val recording = NoteRecording(
             capture = capture,
             foreground = foreground,
-            store = NoteStore { _, _, _ -> log += "store" },
+            store = NoteStore { _, _, _ ->
+                gate.await()
+                log += "store"
+            },
             recordingsDir = tmp.root,
             micGranted = { true },
             newId = { "n1" },
@@ -219,5 +223,30 @@ class NotesRecordViewModelTest {
         advanceTimeBy(100)
         runCurrent()
         assertFalse(h.vm.uiState.value.isSaving)
+    }
+
+    @Test fun `Start is refused while a voice save is under way, so Close leaves nothing recording`() = vmTest(gated = true) { h ->
+        assertTrue(h.recording.start())
+        val save = launch { h.recording.stopAndSave() }
+        runCurrent()                       // the save holds its lock and waits at the store
+        advanceTimeBy(300)
+        runCurrent()                       // the ticker has cleared the screen, so Start shows again
+        assertFalse(h.vm.uiState.value.isRecording)
+        h.vm.start()
+        h.vm.close()
+        assertFalse(h.capture.recording)
+        h.gate.complete(Unit)
+        advanceTimeBy(100)
+        runCurrent()
+        save.join()
+        assertFalse(h.capture.recording)
+    }
+
+    @Test fun `Close on the screen's own take, with no save under way, still stops it`() = vmTest { h ->
+        h.vm.start()
+        assertTrue(h.capture.recording)
+        h.vm.close()
+        assertFalse(h.capture.recording)
+        assertFalse(h.vm.uiState.value.isRecording)
     }
 }
