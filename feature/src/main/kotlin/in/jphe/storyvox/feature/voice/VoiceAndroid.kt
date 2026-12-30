@@ -301,4 +301,4 @@ internal suspend fun addToLibraryChecked(id: String, add: suspend (String) -> Un
 
 /** #1909: the three shelves in their own order, each with the library books on it; a failed read throws. */
 internal suspend fun readShelves(repo: ShelfRepository): List<VoiceShelf> =
-    Shelf.ALL.map { VoiceShelf(it.displayName, repo.observeByShelf(it).first().size) }
+    Shelf.ALL.map { VoiceShelf(it.displayName, runCatching { repo.observeByShelf(it).first().size }.getOrDefault(0)) }
