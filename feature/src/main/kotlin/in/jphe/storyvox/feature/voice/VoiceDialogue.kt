@@ -340,7 +340,7 @@ object VoiceDialogue {
             names.size == 3 -> names.dropLast(1).joinToString(", ") + " and " + names.last()
             else -> names.take(3).joinToString(", ") + " and ${names.size - 3} more"
         }
-        return VoiceTurn.Say("You follow ${names.size} ${if (names.size == 1) "book" else "books"}: $list.")
+        return VoiceTurn.Say("You follow ${names.size} books: $list.")
     }
     /** #1909: the spoken answer to "what sources are on". */
     fun sourcesTurn(names: List<String>): VoiceTurn {
