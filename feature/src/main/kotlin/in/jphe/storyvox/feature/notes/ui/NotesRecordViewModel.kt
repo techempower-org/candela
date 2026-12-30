@@ -103,9 +103,12 @@ class NotesRecordViewModel @Inject constructor(
         val file = File(recordingsDir, "$noteId.m4a")
         // Promote to the mic FGS first (so background capture is attributed to
         // it), then open the recorder. Roll back the FGS if capture won't start.
-        startFgs()
-        if (!audioRecorder.start(file)) {
-            stopFgs()
+        // Not while a voice save is under way: a take opened beside it is one Close cannot drop (#1911).
+        val opened = noteRecording.tryOpenScreenTake {
+            startFgs()
+            audioRecorder.start(file).also { if (!it) stopFgs() }
+        }
+        if (!opened) {
             _uiState.value = RecordUiState()
             return
         }

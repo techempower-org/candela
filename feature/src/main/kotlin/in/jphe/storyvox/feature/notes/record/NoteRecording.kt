@@ -182,6 +182,20 @@ class NoteRecording(
         return tryDiscard()
     }
 
+    /**
+     * Opens a take for the Record screen only when no save is under way, and holds the save lock while it does: a take
+     * opened beside a save would be one that Close cannot drop (its drop skips while a save holds the lock). False when a
+     * save is under way (nothing was opened) or when [open] says it did not open one.
+     */
+    fun tryOpenScreenTake(open: () -> Boolean): Boolean {
+        if (!stopLock.tryLock()) return false
+        try {
+            return open()
+        } finally {
+            stopLock.unlock()
+        }
+    }
+
     /** Abandons the take without saving anything. A take that is already closed and being stored is not the caller's to abandon. */
     fun discard() {
         tryDiscard()
