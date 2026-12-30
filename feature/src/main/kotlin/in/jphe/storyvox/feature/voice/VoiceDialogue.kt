@@ -160,7 +160,7 @@ object VoiceCommandParser {
             "what sources do i have", "which sources do i have", "list sources", "read sources" -> return VoiceCommand.ReadSources
             // #1909: normalise drops my / the / a / on / to, so "what's on my shelves" is "what s on shelves" (and "on" is not dropped)
             "what shelves do i have", "which shelves do i have", "what shelves are there", "list shelves", "read shelves",
-            "what s on shelves", "what is on shelves" -> return VoiceCommand.ReadShelves
+            "what s on shelves", "whats on shelves", "what is on shelves" -> return VoiceCommand.ReadShelves
             // #1911: normalise drops a / my / the, so "take a note" is "take note" and "save my note" is "save note"
             "take note", "make note", "start note", "new note", "record note" -> return VoiceCommand.TakeNote
             "done", "stop note", "finish note", "save note", "end note", "stop recording" -> return VoiceCommand.StopNote
