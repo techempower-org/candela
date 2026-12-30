@@ -13,7 +13,9 @@ import `in`.jphe.storyvox.feature.sources.SearchableSources
 import `in`.jphe.storyvox.data.source.FictionSourceIdResolver
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
 import `in`.jphe.storyvox.feature.feed.FeedLogic
+import `in`.jphe.storyvox.data.db.entity.Shelf
 import `in`.jphe.storyvox.data.repository.LibraryRepository
+import `in`.jphe.storyvox.data.repository.ShelfRepository
 import `in`.jphe.storyvox.feature.api.UiSpeakOutcome
 import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
 import `in`.jphe.storyvox.feature.api.UiSleepTimerMode
@@ -84,6 +86,7 @@ class PlayerVoiceHands @Inject constructor(
     private val registry: SourcePluginRegistry,
     private val resolver: AutoPlaybackResolver,
     private val libraryRepo: LibraryRepository,
+    private val shelfRepo: ShelfRepository,
     private val notes: NotesRepository,
     private val fictions: FictionRepository,
     private val settings: SettingsRepositoryUi,
@@ -128,6 +131,8 @@ class PlayerVoiceHands @Inject constructor(
 
     /** The library only (the follows are not read here); a failed read throws and the loop says so. */
     override suspend fun libraryBooks(): List<VoiceBook> = libraryRepo.snapshot().map { VoiceBook(it.id, it.title) }
+    /** The three shelves in their own order, each with the library books on it; a failed read throws and the loop says so. */
+    override suspend fun shelves(): List<VoiceShelf> = readShelves(shelfRepo)
     /** The sources switched on (an explicit setting wins, else the plugin default), in registry order; a failed read throws and the loop says so. */
     override suspend fun sourceNames(): List<String> =
         SearchableSources.enabledOnly(registry.all, settings.settings.first().sourcePluginsEnabled).map { it.displayName }
@@ -197,7 +202,7 @@ class PlayerVoiceHands @Inject constructor(
                 if (t != null) playback.startListening(t.fictionId, t.chapterId, t.charOffset, autoPlay = true) else ok = false
             }
             VoiceCommand.TakeNote, VoiceCommand.StopNote -> ok = false   // the loop takes these through its NoteRecorder, never here
-            VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources -> Unit   // answered, never performed
+            VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.ReadShelves -> Unit   // answered, never performed
         }
         return ok
     }
@@ -293,3 +298,7 @@ internal suspend fun addToLibraryChecked(id: String, add: suspend (String) -> Un
     add(id)
     return isInLibrary(id)
 }
+
+/** #1909: the three shelves in their own order, each with the library books on it; a failed read throws. */
+internal suspend fun readShelves(repo: ShelfRepository): List<VoiceShelf> =
+    Shelf.ALL.map { VoiceShelf(it.displayName, repo.observeByShelf(it).first().size) }

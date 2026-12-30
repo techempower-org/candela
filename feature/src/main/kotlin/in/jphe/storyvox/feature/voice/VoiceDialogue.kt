@@ -32,6 +32,8 @@ sealed interface VoiceCommand {
     data object ReadLibrary : VoiceCommand
     /** #1909: read the switched-on sources aloud (a question, never confirmed). */
     data object ReadSources : VoiceCommand
+    /** #1909: read the shelves and how many books are on each aloud (a question, never confirmed). */
+    data object ReadShelves : VoiceCommand
     /** #1911: start recording a note. Handled by the loop through a [NoteRecorder], never confirmed. */
     data object TakeNote : VoiceCommand
     /** #1911: stop and save the note being recorded. */
@@ -50,6 +52,9 @@ sealed interface VoiceCommand {
 
 /** A library book the voice loop may name. */
 data class VoiceBook(val id: String, val title: String)
+
+/** A shelf and how many library books are on it, for the spoken answer. */
+data class VoiceShelf(val name: String, val count: Int)
 
 /** What a spoken title matched in the library. */
 sealed interface TitleChoice {
@@ -153,6 +158,9 @@ object VoiceCommandParser {
             // #1909: normalise drops my / the / a / to / for, so "list my sources" is "list sources"
             "what sources are on", "which sources are on", "what sources are switched on", "which sources are switched on",
             "what sources do i have", "which sources do i have", "list sources", "read sources" -> return VoiceCommand.ReadSources
+            // #1909: normalise drops my / the / a / on / to, so "what's on my shelves" is "what s on shelves" (and "on" is not dropped)
+            "what shelves do i have", "which shelves do i have", "what shelves are there", "list shelves", "read shelves",
+            "what s on shelves", "whats on shelves", "what is on shelves" -> return VoiceCommand.ReadShelves
             // #1911: normalise drops a / my / the, so "take a note" is "take note" and "save my note" is "save note"
             "take note", "make note", "start note", "new note", "record note" -> return VoiceCommand.TakeNote
             "done", "stop note", "finish note", "save note", "end note", "stop recording" -> return VoiceCommand.StopNote
@@ -325,6 +333,16 @@ object VoiceDialogue {
         }
         return VoiceTurn.Say("You have ${names.size} ${if (names.size == 1) "book" else "books"}: $list.")
     }
+    /** #1909: the spoken answer to "what shelves do I have". */
+    fun shelvesTurn(shelves: List<VoiceShelf>): VoiceTurn {
+        if (shelves.isEmpty()) return VoiceTurn.Say("You have no shelves.")
+        val parts = shelves.map { s ->
+            val name = s.name.trim().take(MAX_TITLE_CHARS).trimEnd().ifEmpty { "an unnamed shelf" }
+            "$name, " + when (s.count) { 0 -> "no books"; 1 -> "1 book"; else -> "${s.count} books" }
+        }
+        val list = if (parts.size <= 4) parts.joinToString("; ") else parts.take(4).joinToString("; ") + " and ${parts.size - 4} more"
+        return VoiceTurn.Say("Your shelves: $list.")
+    }
     /** #1909: the spoken answer to "what sources are on". */
     fun sourcesTurn(names: List<String>): VoiceTurn {
         if (names.isEmpty()) return VoiceTurn.Say("No sources are switched on.")
@@ -410,7 +428,7 @@ object VoiceDialogue {
         is VoiceCommand.AddToLibrary -> "Add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library. Say yes."
         VoiceCommand.AddThis -> error("AddThis is turned into AddToLibrary by hear")
         VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
-        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.ReadShelves, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
     }
 
     /** The resume repeat-back, naming the book when its title is known so a stale record is caught before the yes. */
@@ -439,7 +457,7 @@ object VoiceDialogue {
         is VoiceCommand.AddToLibrary -> "Added ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
         VoiceCommand.AddThis -> ""
         VoiceCommand.ResumeLast -> "Continuing where you left off."
-        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.ReadShelves, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
     }
 
     private fun fmt(s: Float): String = if (s == s.toInt().toFloat()) s.toInt().toString() else "%.2f".format(s).trimEnd('0')
