@@ -155,6 +155,9 @@ object VoiceCommandParser {
             // #1909: normalise drops my / the / a / to / for, so "list my sources" is "list sources"
             "what sources are on", "which sources are on", "what sources are switched on", "which sources are switched on",
             "what sources do i have", "which sources do i have", "list sources", "read sources" -> return VoiceCommand.ReadSources
+            // #1909: normalise drops my / the / a, so "what's in my follows" is "what s in follows"
+            "what am i following", "what do i follow", "which books do i follow", "which fictions do i follow",
+            "list follows", "read follows", "what s in follows", "whats in follows" -> return VoiceCommand.ReadFollows
             // #1911: normalise drops a / my / the, so "take a note" is "take note" and "save my note" is "save note"
             "take note", "make note", "start note", "new note", "record note" -> return VoiceCommand.TakeNote
             "done", "stop note", "finish note", "save note", "end note", "stop recording" -> return VoiceCommand.StopNote
@@ -328,7 +331,17 @@ object VoiceDialogue {
         return VoiceTurn.Say("You have ${names.size} ${if (names.size == 1) "book" else "books"}: $list.")
     }
     /** #1909: the spoken answer to "what am I following". */
-    fun followsTurn(books: List<VoiceBook>): VoiceTurn = VoiceTurn.Say("")
+    fun followsTurn(books: List<VoiceBook>): VoiceTurn {
+        if (books.isEmpty()) return VoiceTurn.Say("You are not following anything.")
+        val names = books.map { it.title.trim().take(MAX_TITLE_CHARS).trimEnd().ifEmpty { "an untitled book" } }
+        val list = when {
+            names.size == 1 -> names[0]
+            names.size == 2 -> "${names[0]} and ${names[1]}"
+            names.size == 3 -> names.dropLast(1).joinToString(", ") + " and " + names.last()
+            else -> names.take(3).joinToString(", ") + " and ${names.size - 3} more"
+        }
+        return VoiceTurn.Say("You follow ${names.size} ${if (names.size == 1) "book" else "books"}: $list.")
+    }
     /** #1909: the spoken answer to "what sources are on". */
     fun sourcesTurn(names: List<String>): VoiceTurn {
         if (names.isEmpty()) return VoiceTurn.Say("No sources are switched on.")
