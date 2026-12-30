@@ -227,7 +227,7 @@ class VoiceLoop(
             }
             if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadShelves) {
                 // a question about the shelves: answered from the library's shelves, no yes (#1909)
-                val shelves = try { hands.shelves() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
+                val shelves = try { hands.shelves() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { null }
                 hands.speak(if (shelves == null) VoiceDialogue.FAILED else (VoiceDialogue.shelvesTurn(shelves) as VoiceTurn.Say).text)
                 return
             }
