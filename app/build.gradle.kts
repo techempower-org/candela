@@ -741,13 +741,13 @@ kotlin {
 }
 
 // DIAGNOSTIC (throwaway, #1961): which resolvable configurations that carry an annotation processor resolve kotlin-metadata-jvm
-gradle.projectsEvaluated {
+gradle.taskGraph.whenReady {
     project.configurations.filter { it.isCanBeResolved && Regex("(?i)hilt|ksp|kapt|annotationProcessor").containsMatchIn(it.name) }.forEach { c ->
         val found = try {
             c.incoming.resolutionResult.allComponents.mapNotNull { it.moduleVersion }
                 .filter { it.name == "kotlin-metadata-jvm" }.map { "${it.group}:${it.name}:${it.version}" }.distinct()
         } catch (e: Throwable) {
-            listOf("unresolvable: ${e.javaClass.simpleName}")
+            listOf("unresolvable: ${e.javaClass.simpleName} ${e.message?.take(160)}")
         }
         if (found.isNotEmpty()) println("HILTDIAG ${c.name}: $found")
     }
