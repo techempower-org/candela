@@ -72,6 +72,19 @@ object NotesRecordingModule {
     @Provides
     @Singleton
     fun provideNoteRecorder(recording: NoteRecording): NoteRecorder = AudioNoteRecorder(recording)
+
+    /** The Record screen's view of the recorder: the same singleton, as the interface its view model needs. */
+    @Provides
+    @Singleton
+    fun provideNoteCapture(recorder: AudioRecorder): NoteCapture = recorder
+
+    @Provides
+    @Singleton
+    fun provideMicForeground(@ApplicationContext context: Context): MicForeground = ServiceMicForeground(context)
+
+    @Provides
+    @Singleton
+    fun provideTranscriptionEnqueuer(scheduler: TranscriptionScheduler): TranscriptionEnqueuer = TranscriptionEnqueuer { scheduler.enqueue(it) }
 }
 
 /** [RecordingService] as the take's foreground service; a start the OS refuses is the recorder's to find out (it fails to open). */

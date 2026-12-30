@@ -9,8 +9,11 @@ interface NoteRecorder {
     suspend fun start(): Boolean
     /** True when a note was saved, false when none was recording; throws [NoteSaveFailedException] when a take was stopped but not kept. */
     suspend fun stop(): Boolean
-    /** Abandons a recording that was started but must not go on (the pass could not tell the user): nothing is saved. */
-    suspend fun cancel() {}
+    /**
+     * Abandons a recording that was started but must not go on (the pass could not tell the user): nothing is saved.
+     * True when a take is STILL recording afterwards: a screen take the pass had only claimed is released, not dropped.
+     */
+    suspend fun cancel(): Boolean = false
     /** A take stopped itself at its time limit since the last call: said once by the next pass; null when none. */
     suspend fun capNotice(): NoteCapNotice? = null
 
@@ -20,6 +23,9 @@ interface NoteRecorder {
         override suspend fun stop(): Boolean = false
     }
 }
+
+/** Reported when a take the pass could not announce is a screen take it had only claimed: it goes on recording, so the book stays paused over it. */
+class NoteTakeLeftRecordingException : Exception("a claimed screen take is still recording: the announcement did not start")
 
 /** [NoteRecorder.stop]: the take was closed but could not be kept. */
 class NoteSaveFailedException : Exception("the note could not be saved")
