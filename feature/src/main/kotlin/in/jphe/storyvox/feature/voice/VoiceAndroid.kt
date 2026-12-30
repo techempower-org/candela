@@ -15,6 +15,7 @@ import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
 import `in`.jphe.storyvox.feature.feed.FeedLogic
 import `in`.jphe.storyvox.data.db.entity.Shelf
 import `in`.jphe.storyvox.data.repository.LibraryRepository
+import `in`.jphe.storyvox.data.repository.ShelfRepository
 import `in`.jphe.storyvox.feature.api.UiSpeakOutcome
 import `in`.jphe.storyvox.feature.api.PlaybackControllerUi
 import `in`.jphe.storyvox.feature.api.UiSleepTimerMode
@@ -85,6 +86,7 @@ class PlayerVoiceHands @Inject constructor(
     private val registry: SourcePluginRegistry,
     private val resolver: AutoPlaybackResolver,
     private val libraryRepo: LibraryRepository,
+    private val shelfRepo: ShelfRepository,
     private val notes: NotesRepository,
     private val fictions: FictionRepository,
     private val settings: SettingsRepositoryUi,
@@ -185,7 +187,12 @@ class PlayerVoiceHands @Inject constructor(
                 ok = briefingQueue.startWith(items = FeedLogic.queue(rows), startIndex = 0, advanceOnChapterDone = true)
             }
             VoiceCommand.AddThis -> ok = false   // hear() turns it into AddToLibrary; never performed as is
-            is VoiceCommand.RemoveThisFromShelf, is VoiceCommand.RemoveFromShelf -> ok = false   // stub
+            is VoiceCommand.RemoveThisFromShelf -> ok = false   // hear() turns it into RemoveFromShelf; never performed as is
+            is VoiceCommand.RemoveFromShelf -> ok = removeFromShelfChecked(
+                command.fictionId, command.shelf,
+                { id, s -> s in shelfRepo.shelvesForFiction(id) },
+                { id, s -> shelfRepo.remove(id, s) },
+            )
             is VoiceCommand.AddToLibrary -> ok = addToLibraryChecked(command.fictionId, { fictions.addToLibrary(it) }, { id -> libraryRepo.snapshot().any { it.id == id } })
             is VoiceCommand.PlayTitle -> {
                 var t = resolver.targetForBook(command.fictionId)
@@ -302,4 +309,8 @@ internal suspend fun removeFromShelfChecked(
     shelf: Shelf,
     onShelf: suspend (String, Shelf) -> Boolean,
     remove: suspend (String, Shelf) -> Unit,
-): Boolean = false
+): Boolean {
+    if (!onShelf(id, shelf)) return false
+    remove(id, shelf)
+    return !onShelf(id, shelf)
+}

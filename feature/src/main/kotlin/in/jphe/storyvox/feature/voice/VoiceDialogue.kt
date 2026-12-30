@@ -119,6 +119,9 @@ object VoiceCommandParser {
         "sixty" to 60, "ninety" to 90,
     )
 
+    private val SHELF_REMOVE = Regex("(?:remove|take|delete) (?:this|it|this book) (?:from|off) (reading|read|wishlist|wish list)(?: shelf)?")
+    private fun shelfFromWord(word: String): Shelf = when (word) { "reading" -> Shelf.Reading; "read" -> Shelf.Read; else -> Shelf.Wishlist }
+
     fun normalise(raw: String): String =
         raw.lowercase().replace("now playing", "what is playing").replace(Regex("[^a-z0-9. ]"), " ").replace(Regex("\\.(?!\\d)|(?<!\\d)\\."), " ").trim().split(Regex("\\s+"))
             .filter { it.isNotEmpty() && it !in FILLER }.joinToString(" ")
@@ -134,6 +137,8 @@ object VoiceCommandParser {
     private fun parseEnglish(raw: String): VoiceCommand? {
         // "for" is a filler word, so "for you" is joined before normalising or it would vanish
         val t = normalise(raw.lowercase().replace(Regex("\\bfor you\\b"), "foryou"))
+        // #1909: normalise drops my / the / a / to, so "take this off my wishlist" is "take this off wishlist"; "this" or "it" is required
+        SHELF_REMOVE.matchEntire(t)?.let { m -> return VoiceCommand.RemoveThisFromShelf(shelfFromWord(m.groupValues[1])) }
         when (t) {
             "play", "resume", "continue", "start", "keep going", "go" -> return VoiceCommand.Play
             "pause", "stop", "hold on", "wait" -> return VoiceCommand.Pause
@@ -272,6 +277,7 @@ object VoiceDialogue {
     const val CANCELLED = "Okay, cancelled."
     const val FAILED = "Sorry, that did not work."
     const val NOTHING_TO_ADD = "Nothing is playing to add."
+    const val NOTHING_TO_REMOVE = "Nothing is playing to remove."
     /** The speech model is not on the phone, so nothing could be heard (JP's 1.17.3 test, 12-12: "it didn't hear anything"). */
     const val NO_MODEL = "I can't hear you yet: my speech model is not on this phone. I'm downloading it now, and I'll say when it's ready."
     const val MODEL_READY = "I can hear you now. To ask me something, tap the Talk to Candela tile, or double-press while nothing is playing."
@@ -291,6 +297,11 @@ object VoiceDialogue {
                 if (id.isEmpty()) VoiceTurn.Say(NOTHING_TO_ADD)
                 else VoiceCommand.AddToLibrary(id, facts.fictionTitle?.takeIf { it.isNotBlank() } ?: "this book").let { VoiceTurn.Confirm(repeatBack(it), it) }
             }
+            is VoiceCommand.RemoveThisFromShelf -> {
+                val id = facts.fictionId?.trim().orEmpty()
+                if (id.isEmpty()) VoiceTurn.Say(NOTHING_TO_REMOVE)
+                else VoiceCommand.RemoveFromShelf(id, facts.fictionTitle?.takeIf { it.isNotBlank() } ?: "this book", cmd.shelf).let { VoiceTurn.Confirm(repeatBack(it), it) }
+            }
             VoiceCommand.TakeNote, VoiceCommand.StopNote -> VoiceTurn.Say(NOTE_VIA_LOOP_ONLY)
             else -> VoiceTurn.Confirm(repeatBack(cmd), cmd)
         }
@@ -301,6 +312,7 @@ object VoiceDialogue {
         VoiceCommand.PlayFeed -> "Your feed is empty."
         is VoiceCommand.PlayTitle -> "Sorry, I could not play ${c.title}."
         is VoiceCommand.AddToLibrary -> "I could not add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
+        is VoiceCommand.RemoveFromShelf -> "I could not take ${c.title.take(MAX_TITLE_CHARS).trimEnd()} off your ${c.shelf.displayName} shelf."
         VoiceCommand.ResumeLast -> "I could not find anything to continue."
         else -> FAILED
     }
@@ -416,7 +428,7 @@ object VoiceDialogue {
         is VoiceCommand.AddToLibrary -> "Add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library. Say yes."
         VoiceCommand.AddThis -> error("AddThis is turned into AddToLibrary by hear")
         is VoiceCommand.RemoveThisFromShelf -> error("RemoveThisFromShelf is turned into RemoveFromShelf by hear")
-        is VoiceCommand.RemoveFromShelf -> ""
+        is VoiceCommand.RemoveFromShelf -> "Take ${c.title.take(MAX_TITLE_CHARS).trimEnd()} off your ${c.shelf.displayName} shelf. Say yes."
         VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
     }
@@ -447,7 +459,7 @@ object VoiceDialogue {
         is VoiceCommand.AddToLibrary -> "Added ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
         VoiceCommand.AddThis -> ""
         is VoiceCommand.RemoveThisFromShelf -> ""
-        is VoiceCommand.RemoveFromShelf -> ""
+        is VoiceCommand.RemoveFromShelf -> "Took ${c.title.take(MAX_TITLE_CHARS).trimEnd()} off your ${c.shelf.displayName} shelf."
         VoiceCommand.ResumeLast -> "Continuing where you left off."
         VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
     }
