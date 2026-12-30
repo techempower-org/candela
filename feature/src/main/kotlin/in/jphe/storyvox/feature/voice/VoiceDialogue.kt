@@ -119,7 +119,7 @@ object VoiceCommandParser {
         "sixty" to 60, "ninety" to 90,
     )
 
-    private val SHELF_REMOVE = Regex("(?:remove|take|delete) (?:(?:this|it|this book) )?(?:from|off) (reading|read|wishlist|wish list)(?: shelf)?")
+    private val SHELF_REMOVE = Regex("(?:remove|take|delete) (?:this|it|this book) (?:from|off) (reading|read|wishlist|wish list)(?: shelf)?")
     private fun shelfFromWord(word: String): Shelf = when (word) { "reading" -> Shelf.Reading; "read" -> Shelf.Read; else -> Shelf.Wishlist }
 
     fun normalise(raw: String): String =
