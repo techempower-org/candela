@@ -34,6 +34,8 @@ sealed interface VoiceCommand {
     data object ReadLibrary : VoiceCommand
     /** #1909: read the switched-on sources aloud (a question, never confirmed). */
     data object ReadSources : VoiceCommand
+    /** #1909: read the fictions the user follows aloud (a question, never confirmed). */
+    data object ReadFollows : VoiceCommand
     /** #1909: read the shelves and how many books are on each aloud (a question, never confirmed). */
     data object ReadShelves : VoiceCommand
     /** #1911: start recording a note. Handled by the loop through a [NoteRecorder], never confirmed. */
@@ -171,6 +173,9 @@ object VoiceCommandParser {
             // #1909: normalise drops my / the / a / to / for, so "list my sources" is "list sources"
             "what sources are on", "which sources are on", "what sources are switched on", "which sources are switched on",
             "what sources do i have", "which sources do i have", "list sources", "read sources" -> return VoiceCommand.ReadSources
+            // #1909: normalise drops my / the / a, so "what's in my follows" is "what s in follows"
+            "what am i following", "what do i follow", "which books do i follow", "which fictions do i follow",
+            "list follows", "read follows", "what s in follows", "whats in follows" -> return VoiceCommand.ReadFollows
             // #1909: normalise drops my / the / a / on / to, so "what's on my shelves" is "what s on shelves" (and "on" is not dropped)
             "what shelves do i have", "which shelves do i have", "what shelves are there", "list shelves", "read shelves",
             "what s on shelves", "whats on shelves", "what is on shelves" -> return VoiceCommand.ReadShelves
@@ -352,6 +357,18 @@ object VoiceDialogue {
         }
         return VoiceTurn.Say("You have ${names.size} ${if (names.size == 1) "book" else "books"}: $list.")
     }
+    /** #1909: the spoken answer to "what am I following". */
+    fun followsTurn(books: List<VoiceBook>): VoiceTurn {
+        if (books.isEmpty()) return VoiceTurn.Say("You are not following anything.")
+        val names = books.map { it.title.trim().take(MAX_TITLE_CHARS).trimEnd().ifEmpty { "an untitled book" } }
+        val list = when {
+            names.size == 1 -> names[0]
+            names.size == 2 -> "${names[0]} and ${names[1]}"
+            names.size == 3 -> names.dropLast(1).joinToString(", ") + " and " + names.last()
+            else -> names.take(3).joinToString(", ") + " and ${names.size - 3} more"
+        }
+        return VoiceTurn.Say("You follow ${names.size} ${if (names.size == 1) "book" else "books"}: $list.")
+    }
     /** #1909: the spoken answer to "what shelves do I have". */
     fun shelvesTurn(shelves: List<VoiceShelf>): VoiceTurn {
         if (shelves.isEmpty()) return VoiceTurn.Say("You have no shelves.")
@@ -449,7 +466,7 @@ object VoiceDialogue {
         is VoiceCommand.AddThisToShelf -> error("AddThisToShelf is turned into AddToShelf by hear")
         is VoiceCommand.AddToShelf -> "Put ${c.title.take(MAX_TITLE_CHARS).trimEnd()} on your ${c.shelf.displayName} shelf. Say yes."
         VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
-        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.ReadShelves, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.ReadShelves, VoiceCommand.ReadFollows, VoiceCommand.TakeNote, VoiceCommand.StopNote -> error("a question is never confirmed")
     }
 
     /** The resume repeat-back, naming the book when its title is known so a stale record is caught before the yes. */
@@ -480,7 +497,7 @@ object VoiceDialogue {
         is VoiceCommand.AddThisToShelf -> ""
         is VoiceCommand.AddToShelf -> "Put ${c.title.take(MAX_TITLE_CHARS).trimEnd()} on your ${c.shelf.displayName} shelf."
         VoiceCommand.ResumeLast -> "Continuing where you left off."
-        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.ReadShelves, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
+        VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.ReadShelves, VoiceCommand.ReadFollows, VoiceCommand.TakeNote, VoiceCommand.StopNote -> ""
     }
 
     private fun fmt(s: Float): String = if (s == s.toInt().toFloat()) s.toInt().toString() else "%.2f".format(s).trimEnd('0')

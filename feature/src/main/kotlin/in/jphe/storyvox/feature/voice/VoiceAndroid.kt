@@ -131,6 +131,8 @@ class PlayerVoiceHands @Inject constructor(
 
     /** The library only (the follows are not read here); a failed read throws and the loop says so. */
     override suspend fun libraryBooks(): List<VoiceBook> = libraryRepo.snapshot().map { VoiceBook(it.id, it.title) }
+    /** The follows only (the library is not read here); a failed read throws and the loop says so. */
+    override suspend fun followedBooks(): List<VoiceBook> = readFollows(follows)
     /** The three shelves in their own order, each with the library books on it; a failed read throws and the loop says so. */
     override suspend fun shelves(): List<VoiceShelf> = readShelves(shelfRepo)
     /** The sources switched on (an explicit setting wins, else the plugin default), in registry order; a failed read throws and the loop says so. */
@@ -209,7 +211,7 @@ class PlayerVoiceHands @Inject constructor(
                 if (t != null) playback.startListening(t.fictionId, t.chapterId, t.charOffset, autoPlay = true) else ok = false
             }
             VoiceCommand.TakeNote, VoiceCommand.StopNote -> ok = false   // the loop takes these through its NoteRecorder, never here
-            VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.ReadShelves -> Unit   // answered, never performed
+            VoiceCommand.NowPlaying, VoiceCommand.Help, VoiceCommand.ReadLastNote, VoiceCommand.ReadLibrary, VoiceCommand.ReadSources, VoiceCommand.ReadShelves, VoiceCommand.ReadFollows -> Unit   // answered, never performed
         }
         return ok
     }
