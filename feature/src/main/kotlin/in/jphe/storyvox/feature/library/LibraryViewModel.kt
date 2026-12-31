@@ -232,6 +232,8 @@ class LibraryViewModel @Inject constructor(
     /** Issue #1228 — single-file import seam backing the "Import a file…"
      *  add-menu entry (EPUB / PDF / TXT via SAF). */
     private val documentImporter: DocumentImporterUi,
+    /** #1909 — a shelf asked for from outside the screen (voice: "take this off my wishlist" opens that shelf here). */
+    private val shelfOpenRequests: ShelfOpenRequests,
 ) : ViewModel() {
 
     init {
@@ -270,6 +272,13 @@ class LibraryViewModel @Inject constructor(
      * flows to all emit — pressing the tab feels instant.
      */
     private val _tab = MutableStateFlow(LibraryTab.Library)
+
+    init {
+        // #1909 — after _filter and _tab exist: a shelf asked for from outside (voice) selects the Library tab and that shelf's chip, once.
+        viewModelScope.launch {
+            shelfOpenRequests.pending.collect { if (it != null) shelfOpenRequests.take()?.let { s -> selectTab(LibraryTab.Library); selectFilter(ShelfFilter.OneShelf(s)) } }
+        }
+    }
 
     private val _manageShelves = MutableStateFlow<ManageShelvesSheetState>(ManageShelvesSheetState.Hidden)
     val manageShelvesState: StateFlow<ManageShelvesSheetState> = _manageShelves.asStateFlow()

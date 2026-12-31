@@ -1,5 +1,6 @@
 package `in`.jphe.storyvox.feature.voice
 
+import `in`.jphe.storyvox.data.db.entity.Shelf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.NonCancellable
@@ -42,6 +43,8 @@ interface VoiceHands {
     suspend fun libraryBooks(): List<VoiceBook> = emptyList()
     /** The fictions the user follows (not the library), in the follows' own order; none by default. */
     suspend fun followedBooks(): List<VoiceBook> = emptyList()
+    /** #1909: show [shelf] in the Library (taking a book off it is done there, never by voice); true when the app was opened. */
+    suspend fun openShelf(shelf: Shelf): Boolean = false
     /** The shelves with how many books are on each, in the shelves' own order; none by default. */
     suspend fun shelves(): List<VoiceShelf> = emptyList()
     /** The names of the sources that are switched on, in registry order; none by default. */
@@ -231,6 +234,13 @@ class VoiceLoop(
                 // a question about the follows (not the library): answered from them, no yes (#1909)
                 val followed = try { hands.followedBooks() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
                 hands.speak(if (followed == null) VoiceDialogue.FAILED else (VoiceDialogue.followsTurn(followed) as VoiceTurn.Say).text)
+                return
+            }
+            val offShelf = heard?.let { VoiceCommandParser.parse(it) } as? VoiceCommand.RemoveThisFromShelf
+            if (offShelf != null) {
+                // taking a book off a shelf is done on the screen: voice never deletes (CLAUDE.md, #1909). Open the shelf, say so, write nothing.
+                val opened = try { hands.openShelf(offShelf.shelf) } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); false }
+                hands.speak(VoiceDialogue.removeOnScreen(offShelf.shelf, opened))
                 return
             }
             if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadShelves) {

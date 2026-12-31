@@ -1,5 +1,8 @@
 package `in`.jphe.storyvox.feature.voice
 
+import android.content.Context
+import android.content.Intent
+import dagger.hilt.android.qualifiers.ApplicationContext
 import `in`.jphe.storyvox.data.briefing.BriefingPlanner
 import `in`.jphe.storyvox.data.notes.NoteEntity
 import `in`.jphe.storyvox.data.notes.NotesRepository
@@ -9,6 +12,7 @@ import `in`.jphe.storyvox.data.repository.FollowsRepository
 import `in`.jphe.storyvox.data.source.model.FictionResult
 import `in`.jphe.storyvox.data.source.model.SearchQuery
 import `in`.jphe.storyvox.feature.api.SettingsRepositoryUi
+import `in`.jphe.storyvox.feature.library.ShelfOpenRequests
 import `in`.jphe.storyvox.feature.sources.SearchableSources
 import `in`.jphe.storyvox.data.source.FictionSourceIdResolver
 import `in`.jphe.storyvox.data.source.plugin.SourcePluginRegistry
@@ -90,10 +94,22 @@ class PlayerVoiceHands @Inject constructor(
     private val notes: NotesRepository,
     private val fictions: FictionRepository,
     private val settings: SettingsRepositoryUi,
+    @ApplicationContext private val appContext: Context,
+    private val shelfOpen: ShelfOpenRequests,
 ) : VoiceHands {
     // one pass at a time: the sleep timer as the pass found it, and whether the pass itself set or cancelled one
     @Volatile private var timerAtPauseMs: Long? = null
     @Volatile private var timerChangedByVoice = false
+
+    /** #1909: ask the Library for [shelf] and bring the app up on the Library route; false (request withdrawn) when the app has no launch intent. */
+    override suspend fun openShelf(shelf: Shelf): Boolean {
+        val launch = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName) ?: return false
+        shelfOpen.request(shelf)
+        launch.putExtra(ShelfOpenRequests.EXTRA_OPEN_LIBRARY, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        withContext(Dispatchers.Main) { appContext.startActivity(launch) }
+        return true
+    }
 
     override suspend fun facts(): VoicePlayerFacts {
         val s = playback.state.first() ?: return VoicePlayerFacts()
@@ -191,12 +207,7 @@ class PlayerVoiceHands @Inject constructor(
                 ok = briefingQueue.startWith(items = FeedLogic.queue(rows), startIndex = 0, advanceOnChapterDone = true)
             }
             VoiceCommand.AddThis -> ok = false   // hear() turns it into AddToLibrary; never performed as is
-            is VoiceCommand.RemoveThisFromShelf -> ok = false   // hear() turns it into RemoveFromShelf; never performed as is
-            is VoiceCommand.RemoveFromShelf -> ok = removeFromShelfChecked(
-                command.fictionId, command.shelf,
-                { id, s -> s in shelfRepo.shelvesForFiction(id) },
-                { id, s -> shelfRepo.remove(id, s) },
-            )
+            is VoiceCommand.RemoveThisFromShelf -> ok = false   // answered by the loop, which opens the shelf; never performed: voice never deletes (CLAUDE.md, #1909)
             is VoiceCommand.AddThisToShelf -> ok = false   // hear() turns it into AddToShelf; never performed as is
             is VoiceCommand.AddToShelf -> ok = addToShelfChecked(
                 command.fictionId, command.shelf,
@@ -312,18 +323,6 @@ internal suspend fun listenOnceFrom(
 internal suspend fun addToLibraryChecked(id: String, add: suspend (String) -> Unit, isInLibrary: suspend (String) -> Boolean): Boolean {
     add(id)
     return isInLibrary(id)
-}
-
-/** #1909: take the book off a shelf: only when it is on that shelf, and say it worked only if the row is gone afterwards. */
-internal suspend fun removeFromShelfChecked(
-    id: String,
-    shelf: Shelf,
-    onShelf: suspend (String, Shelf) -> Boolean,
-    remove: suspend (String, Shelf) -> Unit,
-): Boolean {
-    if (!onShelf(id, shelf)) return false
-    remove(id, shelf)
-    return !onShelf(id, shelf)
 }
 
 /** #1909: shelve the book, but only a book that is in the library (a shelf row of any other would never show), and say it worked only if the row is there afterwards. */

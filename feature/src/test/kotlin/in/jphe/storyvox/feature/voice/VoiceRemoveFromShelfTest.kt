@@ -7,10 +7,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** #1909 (voice-first, shelves): "take this off my wishlist" takes the playing book off that shelf, with a repeat-back, a yes and a read-back. */
+/**
+ * #1909 (voice-first, shelves; CLAUDE.md: voice never deletes): "take this off my wishlist" is answered, never performed. Taking a book
+ * off a shelf is done on the screen, so the loop opens that shelf in the Library, says so, and writes nothing.
+ */
 class VoiceRemoveFromShelfTest {
     private val playing = VoicePlayerFacts("Mother of Learning", "Ch 1", true, 1f, fictionId = "f1")
-    private val offWishlist = VoiceCommand.RemoveFromShelf("f1", "Mother of Learning", Shelf.Wishlist)
 
     @Test fun `remove from shelf phrases are the RemoveThisFromShelf command for the named shelf`() {
         val cases = mapOf(
@@ -32,65 +34,54 @@ class VoiceRemoveFromShelfTest {
         }
     }
 
-    @Test fun `with a book playing the answer is a repeat-back that names it and the shelf`() {
-        assertEquals(
-            VoiceTurn.Confirm("Take Mother of Learning off your Wishlist shelf. Say yes.", offWishlist),
-            VoiceDialogue.hear("take this off my wishlist", playing),
-        )
-    }
-
-    @Test fun `with nothing playing there is nothing to remove`() {
-        assertEquals(VoiceTurn.Say("Nothing is playing to remove."), VoiceDialogue.hear("take this off my wishlist", VoicePlayerFacts()))
-        assertEquals(VoiceTurn.Say("Nothing is playing to remove."), VoiceDialogue.hear("take this off my wishlist", VoicePlayerFacts("Orphan title", null, false, 1f, fictionId = " ")))
-    }
-
-    @Test fun `a book with no known title is called this book and a long title is cut`() {
-        for (title in listOf(null, "", "   ")) {
-            val t = VoiceDialogue.hear("take this off my wishlist", VoicePlayerFacts(title, null, true, 1f, fictionId = "f1")) as VoiceTurn.Confirm
-            assertEquals("title [$title]", "Take this book off your Wishlist shelf. Say yes.", t.text)
+    @Test fun `the answer is that it is done on the screen, never a repeat-back or a yes`() {
+        for (facts in listOf(playing, VoicePlayerFacts())) {
+            val t = VoiceDialogue.hear("take this off my wishlist", facts)
+            assertEquals(VoiceTurn.Say("Taking a book off a shelf is done on the screen: open your Wishlist shelf in the Library."), t)
         }
-        val long = "x".repeat(200)
-        val cut = VoiceDialogue.hear("take this off my wishlist", VoicePlayerFacts(long, null, true, 1f, fictionId = "f1")) as VoiceTurn.Confirm
-        assertEquals("Take ${"x".repeat(VoiceDialogue.MAX_TITLE_CHARS)} off your Wishlist shelf. Say yes.", cut.text)
+        assertEquals("Taking a book off a shelf is done on the screen. Here is your Read shelf.", VoiceDialogue.removeOnScreen(Shelf.Read, opened = true))
     }
 
-    @Test fun `yes does it and says so, anything else drops it`() {
-        assertEquals(VoiceTurn.Do(offWishlist, "Took Mother of Learning off your Wishlist shelf."), VoiceDialogue.confirm("yes", offWishlist))
-        assertEquals(VoiceTurn.Say(VoiceDialogue.CANCELLED), VoiceDialogue.confirm("no", offWishlist))
-        assertEquals("I could not take Mother of Learning off your Wishlist shelf.", VoiceDialogue.failed(offWishlist))
+    @Test fun `the loop opens the named shelf, says so, never performs and resumes the book`() = runBlocking {
+        for ((p, shelf) in listOf("take this off my wishlist" to Shelf.Wishlist, "remove it from the reading shelf" to Shelf.Reading, "delete this from my read shelf" to Shelf.Read)) {
+            val h = Hands(playing)
+            VoiceLoop(Ears(p, "yes"), h).runOnce()
+            assertEquals(p, listOf("pauseNarr", "open:$shelf", "say:Taking a book off a shelf is done on the screen. Here is your ${shelf.displayName} shelf.", "resumeNarr"), h.log)
+            assertTrue("no write for $p", h.log.none { it.startsWith("do:") })
+        }
     }
 
-    @Test fun `the failure and done lines cap a long title like the confirm line`() {
-        val c = VoiceCommand.RemoveFromShelf("f1", "x".repeat(200), Shelf.Read)
-        assertEquals("I could not take ${"x".repeat(VoiceDialogue.MAX_TITLE_CHARS)} off your Read shelf.", VoiceDialogue.failed(c))
-        assertEquals(VoiceTurn.Do(c, "Took ${"x".repeat(VoiceDialogue.MAX_TITLE_CHARS)} off your Read shelf."), VoiceDialogue.confirm("yes", c))
+    @Test fun `with nothing playing the shelf still opens and nothing is written`() = runBlocking {
+        val h = Hands(VoicePlayerFacts())
+        VoiceLoop(Ears("take this off my wishlist"), h).runOnce()
+        assertEquals(listOf("pauseNarr", "open:Wishlist", "say:Taking a book off a shelf is done on the screen. Here is your Wishlist shelf.", "resumeNarr"), h.log)
+        assertTrue(h.log.none { it.startsWith("do:") })
     }
 
-    @Test fun `a book on the shelf is taken off and a success only when the row is gone afterwards`() = runBlocking {
-        val calls = mutableListOf<String>()
-        var there = true
-        assertTrue(removeFromShelfChecked("f1", Shelf.Wishlist, { id, s -> calls += "check:$id:$s"; there }, { id, s -> calls += "remove:$id:$s"; there = false }))
-        assertEquals(listOf("check:f1:Wishlist", "remove:f1:Wishlist", "check:f1:Wishlist"), calls)
-        assertEquals(false, removeFromShelfChecked("f1", Shelf.Wishlist, { _, _ -> true }, { _, _ -> }))
+    @Test fun `a shelf that cannot be opened is reported, says where to go, and writes nothing`() = runBlocking {
+        val errors = mutableListOf<Throwable>()
+        val h = Hands(playing, openThrows = true)
+        VoiceLoop(Ears("take this off my wishlist"), h, onActError = { errors += it }).runOnce()
+        assertEquals(listOf("pauseNarr", "open:Wishlist", "say:Taking a book off a shelf is done on the screen: open your Wishlist shelf in the Library.", "resumeNarr"), h.log)
+        assertEquals(1, errors.size)
+        val quiet = Hands(playing, opens = false)
+        VoiceLoop(Ears("take this off my wishlist"), quiet).runOnce()
+        assertTrue(quiet.log.contains("say:Taking a book off a shelf is done on the screen: open your Wishlist shelf in the Library."))
+        assertTrue(quiet.log.none { it.startsWith("do:") })
     }
 
-    @Test fun `a book that is not on the shelf is not removed and not reported as removed`() = runBlocking {
-        var removed = false
-        assertEquals(false, removeFromShelfChecked("f1", Shelf.Read, { _, _ -> false }, { _, _ -> removed = true }))
-        assertEquals(false, removed)
-    }
-
-    @Test fun `a remove that throws is not swallowed and the row is not read back`() = runBlocking {
-        var reads = 0
-        val thrown = try { removeFromShelfChecked("f1", Shelf.Read, { _, _ -> reads++; true }, { _, _ -> throw IllegalStateException("db") }); null } catch (e: IllegalStateException) { e }
+    @Test fun `the command is never confirmed or performed`() {
+        val c = VoiceCommand.RemoveThisFromShelf(Shelf.Wishlist)
+        val thrown = try { VoiceDialogue.repeatBack(c); null } catch (e: IllegalStateException) { e }
         assertTrue(thrown != null)
-        assertEquals(1, reads)
+        assertEquals("", VoiceDialogue.done(c))
     }
 
-    private class Hands(val facts: VoicePlayerFacts, val performOk: Boolean = true) : VoiceHands {
+    private class Hands(val facts: VoicePlayerFacts, val opens: Boolean = true, val openThrows: Boolean = false) : VoiceHands {
         val log = mutableListOf<String>()
+        override suspend fun openShelf(shelf: Shelf): Boolean { log += "open:$shelf"; if (openThrows) throw IllegalStateException("no launcher"); return opens }
         override suspend fun facts() = facts
-        override suspend fun perform(command: VoiceCommand): Boolean { log += "do:$command"; return performOk }
+        override suspend fun perform(command: VoiceCommand): Boolean { log += "do:$command"; return true }
         override suspend fun pauseNarration(): Boolean { log += "pauseNarr"; return true }
         override suspend fun resumeNarration() { log += "resumeNarr" }
         override suspend fun speak(text: String) { log += "say:$text" }
@@ -99,42 +90,5 @@ class VoiceRemoveFromShelfTest {
     private class Ears(vararg val heard: String?) : VoiceEars {
         private var i = 0
         override suspend fun listenOnce(): String? = heard.getOrNull(i++)
-    }
-
-    @Test fun `the loop repeats it back, takes it off on yes, says so and resumes the book`() = runBlocking {
-        val h = Hands(playing)
-        VoiceLoop(Ears("take this off my wishlist", "yes"), h).runOnce()
-        assertEquals(
-            listOf(
-                "pauseNarr",
-                "say:Take Mother of Learning off your Wishlist shelf. Say yes.",
-                "do:RemoveFromShelf(fictionId=f1, title=Mother of Learning, shelf=Wishlist)",
-                "say:Took Mother of Learning off your Wishlist shelf.",
-                "resumeNarr",
-            ),
-            h.log,
-        )
-    }
-
-    @Test fun `silence, a no or an unrelated word never reaches the hands`() = runBlocking {
-        for (answer in listOf(null, "", "maybe", "no", "nope", "not now")) {
-            val h = Hands(playing)
-            VoiceLoop(Ears("take this off my wishlist", answer), h).runOnce()
-            assertTrue("answer $answer", h.log.none { it.startsWith("do:") })
-            assertTrue("answer $answer", h.log.contains("say:${VoiceDialogue.CANCELLED}"))
-            assertEquals("answer $answer", "resumeNarr", h.log.last())
-        }
-    }
-
-    @Test fun `a remove that fails says so and the book still resumes`() = runBlocking {
-        val h = Hands(playing, performOk = false)
-        VoiceLoop(Ears("take this off my wishlist", "yes"), h).runOnce()
-        assertEquals(listOf("say:I could not take Mother of Learning off your Wishlist shelf.", "resumeNarr"), h.log.takeLast(2))
-    }
-
-    @Test fun `with nothing playing the loop says so and removes nothing`() = runBlocking {
-        val h = Hands(VoicePlayerFacts())
-        VoiceLoop(Ears("take this off my wishlist"), h).runOnce()
-        assertEquals(listOf("pauseNarr", "say:Nothing is playing to remove.", "resumeNarr"), h.log)
     }
 }

@@ -425,7 +425,10 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        route?.let { navController.navigate(it) }
+                        route?.let {
+                            // #1909 — the Library is a bottom-bar root: opening it again (voice opened a shelf) must not stack a second copy
+                            if (it == StoryvoxRoutes.LIBRARY) navController.navigate(it) { launchSingleTop = true } else navController.navigate(it)
+                        }
                         intentFlow.value = null
                     }
                 }

@@ -2111,6 +2111,9 @@ object DeepLinkResolver {
     }
 
     fun resolve(intent: Intent): String? {
+        // #1909 — voice opened a shelf ("take this off my wishlist" is done on the screen): the Library route; the shelf itself is
+        // passed through ShelfOpenRequests and selected by the Library view model.
+        if (intent.getBooleanExtra(`in`.jphe.storyvox.feature.library.ShelfOpenRequests.EXTRA_OPEN_LIBRARY, false)) return StoryvoxRoutes.LIBRARY
         // open_reader deep link → the reader route. Three emitters share
         // these extras: the playback notification and now-playing widget
         // (the currently-playing chapter) and the new-chapter notification
