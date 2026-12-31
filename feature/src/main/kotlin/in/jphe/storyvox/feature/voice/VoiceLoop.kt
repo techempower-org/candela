@@ -40,6 +40,8 @@ interface VoiceHands {
     suspend fun lastNote(): VoiceNote? = null
     /** The books in the library (not the follows), in the library's own order; none by default. */
     suspend fun libraryBooks(): List<VoiceBook> = emptyList()
+    /** The fictions the user follows (not the library), in the follows' own order; none by default. */
+    suspend fun followedBooks(): List<VoiceBook> = emptyList()
     /** The shelves with how many books are on each, in the shelves' own order; none by default. */
     suspend fun shelves(): List<VoiceShelf> = emptyList()
     /** The names of the sources that are switched on, in registry order; none by default. */
@@ -223,6 +225,12 @@ class VoiceLoop(
                 // a question about the library: answered from it, no yes (#1909)
                 val library = try { hands.libraryBooks() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
                 hands.speak(if (library == null) VoiceDialogue.FAILED else (VoiceDialogue.libraryTurn(library) as VoiceTurn.Say).text)
+                return
+            }
+            if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadFollows) {
+                // a question about the follows (not the library): answered from them, no yes (#1909)
+                val followed = try { hands.followedBooks() } catch (ce: CancellationException) { throw ce } catch (e: Exception) { onActError(e); null }
+                hands.speak(if (followed == null) VoiceDialogue.FAILED else (VoiceDialogue.followsTurn(followed) as VoiceTurn.Say).text)
                 return
             }
             if (heard != null && VoiceCommandParser.parse(heard) == VoiceCommand.ReadShelves) {
