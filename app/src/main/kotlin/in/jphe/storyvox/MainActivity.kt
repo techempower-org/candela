@@ -64,6 +64,7 @@ import `in`.jphe.storyvox.data.DocumentImporterUiImpl
 import `in`.jphe.storyvox.navigation.DeepLinkResolver
 import `in`.jphe.storyvox.navigation.StoryvoxNavHost
 import `in`.jphe.storyvox.navigation.StoryvoxRoutes
+import `in`.jphe.storyvox.navigation.navigateForIntent
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -425,10 +426,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        route?.let {
-                            // #1909 — the Library is a bottom-bar root: opening it again (voice opened a shelf) must not stack a second copy
-                            if (it == StoryvoxRoutes.LIBRARY) navController.navigate(it) { launchSingleTop = true } else navController.navigate(it)
-                        }
+                        route?.let { navController.navigateForIntent(it) }
                         intentFlow.value = null
                     }
                 }

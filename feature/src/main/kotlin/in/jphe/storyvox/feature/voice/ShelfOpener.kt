@@ -38,6 +38,13 @@ class ShelfOpener @Inject constructor(
     private fun appInForeground(): Boolean {
         val info = ActivityManager.RunningAppProcessInfo()
         ActivityManager.getMyMemoryState(info)
-        return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        return isForeground(info.importance)
     }
 }
+
+/**
+ * r4: the process importance that may start an activity: IMPORTANCE_FOREGROUND (a visible, focused window, as while the translucent
+ * voice activity runs) or more important. IMPORTANCE_FOREGROUND_SERVICE (audio playing, no window), TOP_SLEEPING (screen off) and
+ * everything below it are background here.
+ */
+internal fun isForeground(importance: Int): Boolean = importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND

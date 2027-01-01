@@ -1,5 +1,6 @@
 package `in`.jphe.storyvox.feature.voice
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -24,6 +25,13 @@ class ShelfOpenerTest {
     private fun opener(fg: Boolean, requests: ShelfOpenRequests) = ShelfOpener(app as Context, requests).apply {
         foreground = { fg }
         launchIntent = { Intent(Intent.ACTION_MAIN).setPackage(app.packageName) }
+    }
+
+    @Test fun `the foreground line is IMPORTANCE_FOREGROUND, and audio with no window or the screen off is background`() {
+        assertTrue(isForeground(ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND))          // 100: the voice activity is up
+        assertFalse(isForeground(ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE)) // 125: audio playing, no window
+        assertFalse(isForeground(ActivityManager.RunningAppProcessInfo.IMPORTANCE_TOP_SLEEPING))       // 325: the screen off
+        assertFalse(isForeground(ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED))             // 400
     }
 
     @Test fun `in the background nothing is launched or requested, and the loop is told it did not open`() {

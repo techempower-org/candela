@@ -34,9 +34,23 @@ class VoiceNoDeleteTest {
         return names
     }
 
+    /**
+     * A call of the delete name [n] on [line]: qualified (`repo.n(`, `repo::n`), or with an implicit receiver (`n(` or `n {` after any
+     * non-name character or at the start of a line, as inside with/apply/run: review thread 5117152923). Never its own `fun n`
+     * declaration, and never a longer name that starts with it: `removeOnScreen(` is not `remove(`, since the name must be followed by
+     * `(` or `{`. The names come from core-data only, so a voice helper with its own name never trips it.
+     */
+    private fun callsName(line: String, n: String): Boolean {
+        val q = Regex.escape(n)
+        val qualified = Regex("(?:\\.|::)\\s*$q\\b\\s*(?:\\(|\\{|$|[,)])").containsMatchIn(line)
+        val implicit = Regex("(?<!\\w)$q\\s*[({]").containsMatchIn(line) &&
+            !Regex("\\bfun\\s+(?:[\\w.<>]+\\.)?$q\\b").containsMatchIn(line)
+        return qualified || implicit
+    }
+
     private fun calls(text: String, names: Set<String>): List<String> =
         code(text).lines().flatMapIndexed { i, line ->
-            names.filter { n -> Regex("(?:\\.|::)\\s*${Regex.escape(n)}\\b\\s*(?:\\(|\\{|$|[,)])").containsMatchIn(line) }
+            names.filter { n -> callsName(line, n) }
                 .map { n -> "line ${i + 1}: $n in `${line.trim()}`" }
         }
 
@@ -53,6 +67,27 @@ class VoiceNoDeleteTest {
         assertEquals(1, calls("val f = shelfRepo::remove", names).size)
         assertEquals(0, calls("hands.openShelf(offShelf.shelf)\n// shelfRepo.remove(id, s) in a comment", names).size)
         assertEquals(0, calls("is VoiceCommand.RemoveThisFromShelf -> ok = false", names).size)
+    }
+
+    @Test fun `the scan sees a delete call with an implicit receiver, and no longer name or declaration`() {
+        val names = deleteNames()
+        // review thread 5117152923: inside with/apply/run the receiver is implicit, so the name has no `.` or `::` before it
+        val fixture = """
+            fun wipeShelf(shelfRepo: ShelfRepository, id: String, shelf: Shelf) {
+                with(shelfRepo) { remove(id, shelf) }
+                shelfRepo.run {
+                    clearForFiction(id)
+                }
+                val n = deleteById(id)
+                shelfRepo.apply { toggle(id, shelf) }
+            }
+        """.trimIndent()
+        assertEquals(calls(fixture, names).joinToString("\n"), 4, calls(fixture, names).size)
+        assertEquals(1, calls("remove(id, shelf)", names).size)   // at the start of a line
+        // a longer name that starts with a delete name, and a declaration, are not calls
+        assertEquals(0, calls("is VoiceCommand.RemoveThisFromShelf -> VoiceTurn.Say(removeOnScreen(cmd.shelf, opened = false))", names).size)
+        assertEquals(0, calls("fun removeOnScreen(shelf: Shelf, opened: Boolean): String =", names).size)
+        assertEquals(0, calls("private fun remove(id: String) = Unit", names).size)
     }
 
     @Test fun `no voice source calls a delete`() {

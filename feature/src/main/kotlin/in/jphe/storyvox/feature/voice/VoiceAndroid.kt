@@ -96,7 +96,8 @@ class PlayerVoiceHands @Inject constructor(
     @Volatile private var timerAtPauseMs: Long? = null
     @Volatile private var timerChangedByVoice = false
 
-    /** #1909: ask the Library for [shelf] and bring the app up on the Library route; false (request withdrawn) when the app has no launch intent. */
+    /** #1909: ask the Library for [shelf] and bring the app up on the Library route, only while the app is in the foreground; false
+     *  (nothing launched or requested) in the background, where a launch can be blocked without a word, or when the app has no launch intent. */
     override suspend fun openShelf(shelf: Shelf): Boolean = withContext(Dispatchers.Main) { shelfOpener.open(shelf) }
 
     override suspend fun facts(): VoicePlayerFacts {
