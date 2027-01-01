@@ -382,12 +382,14 @@
 
             <!-- Voice-first slice 1 (Flow 5949d2d0): Quick Settings tile "Talk to Candela" -> one pass of the voice
              loop. The activity is transparent and not exported; only the tile service (bound by the system
-             with BIND_QUICK_SETTINGS_TILE) starts it. No always-on mic. -->
+             with BIND_QUICK_SETTINGS_TILE) starts it. No always-on mic. Its empty taskAffinity gives it a task of its own,
+             so opening a shelf in the app (MainActivity is singleTask) never finishes it mid-reply (#1909). -->
         <activity
             android:name=".voice.VoiceCommandActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <service
             android:name=".voice.VoiceCommandTileService"

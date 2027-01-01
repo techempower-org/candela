@@ -50,6 +50,9 @@ sealed interface VoiceCommand {
     data object AddThis : VoiceCommand
     /** #1909: put this book in the library. */
     data class AddToLibrary(val fictionId: String, val title: String) : VoiceCommand
+    /** #1909: "take this off my wishlist". Answered, never performed: taking a book off a shelf is done on the screen (voice never
+     *  deletes, CLAUDE.md), so the loop opens that shelf in the Library and says so; nothing is written. */
+    data class RemoveThisFromShelf(val shelf: Shelf) : VoiceCommand
     /** #1909: "add this to my wishlist", as heard; [VoiceDialogue.hear] turns it into [AddToShelf] for the book playing. */
     data class AddThisToShelf(val shelf: Shelf) : VoiceCommand
     /** #1909: put this book on a shelf (it must be in the library, or its shelf row would never show). */
@@ -126,6 +129,7 @@ object VoiceCommandParser {
         "sixty" to 60, "ninety" to 90,
     )
 
+    private val SHELF_REMOVE = Regex("(?:remove|take|delete) (?:this|it|this book) (?:from|off) (reading|read|wishlist|wish list)(?: shelf)?")
     private val SHELF_ADD = Regex("(?:add|put|save) (?:this|it|this book)(?: (?:on|in))? (reading|read|wishlist|wish list)(?: shelf)?")
     private val SHELF_MARK_READ = Regex("mark (?:this|it|this book) as read")
     private fun shelfNamed(word: String): Shelf = when (word) { "reading" -> Shelf.Reading; "read" -> Shelf.Read; else -> Shelf.Wishlist }
@@ -145,6 +149,8 @@ object VoiceCommandParser {
     private fun parseEnglish(raw: String): VoiceCommand? {
         // "for" is a filler word, so "for you" is joined before normalising or it would vanish
         val t = normalise(raw.lowercase().replace(Regex("\\bfor you\\b"), "foryou"))
+        // #1909: normalise drops my / the / a / to, so "take this off my wishlist" is "take this off wishlist"; "this" or "it" is required
+        SHELF_REMOVE.matchEntire(t)?.let { m -> return VoiceCommand.RemoveThisFromShelf(shelfNamed(m.groupValues[1])) }
         // #1909: normalise drops my / the / a / to, so "add this to my wishlist" is "add this wishlist" and "put this on the read shelf" is "put this on read shelf"
         SHELF_ADD.matchEntire(t)?.let { m -> return VoiceCommand.AddThisToShelf(shelfNamed(m.groupValues[1])) }
         SHELF_MARK_READ.matchEntire(t)?.let { return VoiceCommand.AddThisToShelf(Shelf.Read) }
@@ -297,6 +303,11 @@ object VoiceDialogue {
     const val MODEL_READY = "I can hear you now. To ask me something, tap the Talk to Candela tile, or double-press while nothing is playing."
     const val MODEL_FAILED = "The speech model did not download. Check the connection, then try again: tap the Talk to Candela tile, or double-press while nothing is playing."
 
+    /** #1909: the answer to "take this off my wishlist": done on the screen (voice never deletes); [opened] = the shelf was opened. */
+    fun removeOnScreen(shelf: Shelf, opened: Boolean): String =
+        if (opened) "Taking a book off a shelf is done on the screen. Here is your ${shelf.displayName} shelf."
+        else "Taking a book off a shelf is done on the screen: open your ${shelf.displayName} shelf in the Library."
+
     /** Turn one heard phrase into a reply. A null [heard] is silence. */
     fun hear(heard: String?, facts: VoicePlayerFacts): VoiceTurn {
         if (heard.isNullOrBlank()) return VoiceTurn.Say("I did not hear anything.")
@@ -311,6 +322,7 @@ object VoiceDialogue {
                 if (id.isEmpty()) VoiceTurn.Say(NOTHING_TO_ADD)
                 else VoiceCommand.AddToLibrary(id, facts.fictionTitle?.takeIf { it.isNotBlank() } ?: "this book").let { VoiceTurn.Confirm(repeatBack(it), it) }
             }
+            is VoiceCommand.RemoveThisFromShelf -> VoiceTurn.Say(removeOnScreen(cmd.shelf, opened = false))   // the loop opens the shelf first (#1909)
             is VoiceCommand.AddThisToShelf -> {
                 val id = facts.fictionId?.trim().orEmpty()
                 if (id.isEmpty()) VoiceTurn.Say(NOTHING_TO_ADD)
@@ -463,6 +475,7 @@ object VoiceDialogue {
         is VoiceCommand.PlayTitle -> "Play ${c.title}. Say yes."
         is VoiceCommand.AddToLibrary -> "Add ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library. Say yes."
         VoiceCommand.AddThis -> error("AddThis is turned into AddToLibrary by hear")
+        is VoiceCommand.RemoveThisFromShelf -> error("taking a book off a shelf is answered, never confirmed")
         is VoiceCommand.AddThisToShelf -> error("AddThisToShelf is turned into AddToShelf by hear")
         is VoiceCommand.AddToShelf -> "Put ${c.title.take(MAX_TITLE_CHARS).trimEnd()} on your ${c.shelf.displayName} shelf. Say yes."
         VoiceCommand.ResumeLast -> "Continue where you left off. Say yes."
@@ -494,6 +507,7 @@ object VoiceDialogue {
         is VoiceCommand.PlayTitle -> "Playing ${c.title}."
         is VoiceCommand.AddToLibrary -> "Added ${c.title.take(MAX_TITLE_CHARS).trimEnd()} to your library."
         VoiceCommand.AddThis -> ""
+        is VoiceCommand.RemoveThisFromShelf -> ""
         is VoiceCommand.AddThisToShelf -> ""
         is VoiceCommand.AddToShelf -> "Put ${c.title.take(MAX_TITLE_CHARS).trimEnd()} on your ${c.shelf.displayName} shelf."
         VoiceCommand.ResumeLast -> "Continuing where you left off."

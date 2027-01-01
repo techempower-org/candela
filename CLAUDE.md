@@ -35,6 +35,8 @@ CI runs on **GitHub-hosted runners** (`ubuntu-latest`; free for this public repo
 
 **Browse filters**: Sources declare `filterDimensions()` returning `List<FilterDimension>` (Sort, Select, TagSet, NumberRange, DateRange, Toggle, Text). `DynamicFilterSheet` renders them generically. Sources implement `applyFilters(base, state)` to translate UI state → `SearchQuery`.
 
+**Voice never sends, buys or deletes**: anything that sends, buys or deletes stays out of voice (`feature/voice/`) without the owner's own word on the issue or PR. A spoken "take this off my wishlist" is answered, never performed: the loop opens that shelf in the Library and says removing is done on the screen; deleting stays a tap. Mechanism: `VoiceNoDeleteTest` fails when a voice source calls any delete name read from core-data's main sources (#1909); send/buy: none yet (2027-01-01).
+
 **Navigation**: `StoryvoxNavHost.kt` defines all routes as `StoryvoxRoutes` constants. Bottom bar: Playing, Library, Browse, Voices, Settings.
 
 **Testing**: JUnit 4. Mostly plain JVM tests with hand-rolled fakes (see `PluginManagerLogicTest` for the pattern); `core-playback`/`feature` carry some Robolectric classes — their SDK-36 sandboxes need Java 21 (JDK 17 fails at classMethod with "Android SDK 36 requires Java 21"; run tests locally on JDK 21). CI's `Unit Tests` job runs every module's `testDebugUnitTest` on JDK 21 on PRs and main. Compose UI tests use `createComposeRule()`. New sources/engines subclass the contract kits in `core-source-testkit`.

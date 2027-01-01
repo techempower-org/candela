@@ -89,6 +89,8 @@ import `in`.jphe.storyvox.ui.theme.LocalReducedMotion
 object StoryvoxRoutes {
     const val PLAYING = "playing"
     const val LIBRARY = "library"
+    /** #1909: the Library as registered (its optional share argument included), so the route its back-stack entry carries. */
+    const val LIBRARY_PATTERN = "$LIBRARY?${DeepLinkResolver.ARG_SHARED_URL}={${DeepLinkResolver.ARG_SHARED_URL}}"
     const val FOLLOWS = "follows"
     const val BROWSE = "browse"
     /** #1365 — Source Catalog ("Source Library"): a full-screen,
@@ -632,44 +634,8 @@ private fun StoryvoxNavHostContent(
         // FictionDetail → Reader), making bottom-nav tabs unresponsive.
         val baseRoute = currentRoute?.substringBefore("?")
         if (target != baseRoute) {
-            // Pop everything above the start destination so tab
-            // switches don't accumulate, then push the target.
-            // `launchSingleTop` collapses repeated taps on the active
-            // tab.
-            //
-            // Issue #761 — saveState / restoreState preserve scroll
-            // position, search queries, selected sub-tabs, and ViewModel
-            // state across bottom-nav switches. Compose Navigation saves
-            // the entire composable tree's SavedStateHandle when the tab
-            // is popped, and restores it when the user returns. This is
-            // the standard Compose bottom-nav pattern from the Now in
-            // Android reference app and the official navigation docs.
-            //
-            // Issue #918 — use `findStartDestination().id` instead of
-            // the bare route string for `popUpTo`. The Library composable
-            // is registered with an optional query parameter
-            // ("library?sharedUrl={sharedUrl}") so the destination's
-            // route pattern differs from the `StoryvoxRoutes.LIBRARY`
-            // constant ("library"). Using the destination ID bypasses
-            // route-string matching entirely and reliably finds the
-            // start destination in the back stack — the same pattern the
-            // Now in Android reference app uses.
-            //
-            // Library is the start destination and always lives at the
-            // bottom of the back stack — its NavBackStackEntry (and
-            // ViewModel / composable state) persist naturally. Using
-            // restoreState for Library would push saved drill-down
-            // routes (Reader, AudiobookView) back on top, so tapping
-            // "Library" after playing would land on the Reader instead
-            // of the Library grid. Disable restoreState for Library;
-            // other tabs restore normally.
-            navController.navigate(target) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = true
-                }
-                launchSingleTop = true
-                restoreState = target != StoryvoxRoutes.LIBRARY
-            }
+            // Issue #761 / #918 / #1909 — the pop, the saved tab state and the Library's retained entry: see [navigateToTab].
+            navController.navigateToTab(target)
         }
     }
 
@@ -870,7 +836,7 @@ private fun StoryvoxNavHostContent(
                 // route a URL into the Magic-add sheet. Default null;
                 // the LibraryScreen reads the arg via the
                 // [DeepLinkResolver.ARG_SHARED_URL] key.
-                "${StoryvoxRoutes.LIBRARY}?${DeepLinkResolver.ARG_SHARED_URL}={${DeepLinkResolver.ARG_SHARED_URL}}",
+                StoryvoxRoutes.LIBRARY_PATTERN,
                 arguments = listOf(
                     androidx.navigation.navArgument(DeepLinkResolver.ARG_SHARED_URL) {
                         type = androidx.navigation.NavType.StringType
@@ -2111,6 +2077,9 @@ object DeepLinkResolver {
     }
 
     fun resolve(intent: Intent): String? {
+        // #1909 — voice opened a shelf ("take this off my wishlist" is done on the screen): the Library route; the shelf itself is
+        // passed through ShelfOpenRequests and selected by the Library view model.
+        if (intent.getBooleanExtra(`in`.jphe.storyvox.feature.library.ShelfOpenRequests.EXTRA_OPEN_LIBRARY, false)) return StoryvoxRoutes.LIBRARY
         // open_reader deep link → the reader route. Three emitters share
         // these extras: the playback notification and now-playing widget
         // (the currently-playing chapter) and the new-chapter notification

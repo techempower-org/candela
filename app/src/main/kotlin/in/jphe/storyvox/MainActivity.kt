@@ -64,6 +64,7 @@ import `in`.jphe.storyvox.data.DocumentImporterUiImpl
 import `in`.jphe.storyvox.navigation.DeepLinkResolver
 import `in`.jphe.storyvox.navigation.StoryvoxNavHost
 import `in`.jphe.storyvox.navigation.StoryvoxRoutes
+import `in`.jphe.storyvox.navigation.navigateForIntent
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -425,7 +426,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        route?.let { navController.navigate(it) }
+                        route?.let { navController.navigateForIntent(it) }
                         intentFlow.value = null
                     }
                 }

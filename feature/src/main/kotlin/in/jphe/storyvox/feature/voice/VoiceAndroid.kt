@@ -90,10 +90,15 @@ class PlayerVoiceHands @Inject constructor(
     private val notes: NotesRepository,
     private val fictions: FictionRepository,
     private val settings: SettingsRepositoryUi,
+    private val shelfOpener: ShelfOpener,
 ) : VoiceHands {
     // one pass at a time: the sleep timer as the pass found it, and whether the pass itself set or cancelled one
     @Volatile private var timerAtPauseMs: Long? = null
     @Volatile private var timerChangedByVoice = false
+
+    /** #1909: ask the Library for [shelf] and bring the app up on the Library route, only while the app is in the foreground; false
+     *  (nothing launched or requested) in the background, where a launch can be blocked without a word, or when the app has no launch intent. */
+    override suspend fun openShelf(shelf: Shelf): Boolean = withContext(Dispatchers.Main) { shelfOpener.open(shelf) }
 
     override suspend fun facts(): VoicePlayerFacts {
         val s = playback.state.first() ?: return VoicePlayerFacts()
@@ -191,6 +196,7 @@ class PlayerVoiceHands @Inject constructor(
                 ok = briefingQueue.startWith(items = FeedLogic.queue(rows), startIndex = 0, advanceOnChapterDone = true)
             }
             VoiceCommand.AddThis -> ok = false   // hear() turns it into AddToLibrary; never performed as is
+            is VoiceCommand.RemoveThisFromShelf -> ok = false   // answered by the loop, which opens the shelf; never performed: voice never deletes (CLAUDE.md, #1909)
             is VoiceCommand.AddThisToShelf -> ok = false   // hear() turns it into AddToShelf; never performed as is
             is VoiceCommand.AddToShelf -> ok = addToShelfChecked(
                 command.fictionId, command.shelf,
