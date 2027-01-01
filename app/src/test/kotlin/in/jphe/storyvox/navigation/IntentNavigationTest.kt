@@ -33,6 +33,7 @@ class IntentNavigationTest {
             })) {}
             composable(StoryvoxRoutes.PLAYING) {}
             composable(StoryvoxRoutes.NOTES) {}
+            composable(StoryvoxRoutes.BROWSE) {}
             composable("detail") {}   // a drill-down screen opened from the Library
         }
     }
@@ -84,5 +85,27 @@ class IntentNavigationTest {
         nav.navigateForIntent(StoryvoxRoutes.PLAYING)
         assertEquals(StoryvoxRoutes.PLAYING, nav.currentDestination?.route)
         assertEquals(1, nav.libraries().size)
+    }
+
+    @Test fun `a Browse shortcut keeps the retained Library under it, and the next Library tap returns to it`() {
+        val nav = nav()
+        val retained = nav.libraries().single().id
+        nav.navigate(StoryvoxRoutes.PLAYING)
+        nav.openBrowse()
+        assertEquals(listOf(null, libraryPattern, StoryvoxRoutes.BROWSE), nav.currentBackStack.value.map { it.destination.route })
+        nav.navigateToTab(StoryvoxRoutes.LIBRARY)
+        assertEquals(listOf(null, libraryPattern), nav.currentBackStack.value.map { it.destination.route })
+        assertEquals(retained, nav.libraries().single().id)
+    }
+
+    @Test fun `a Browse shortcut from a drill-down screen pops it, and Browse is not buried by the next tab`() {
+        val nav = nav()
+        val retained = nav.libraries().single().id
+        nav.navigate("detail")
+        nav.openBrowse()
+        assertEquals(listOf(null, libraryPattern, StoryvoxRoutes.BROWSE), nav.currentBackStack.value.map { it.destination.route })
+        nav.navigateToTab(StoryvoxRoutes.NOTES)
+        assertEquals(listOf(null, libraryPattern, StoryvoxRoutes.NOTES), nav.currentBackStack.value.map { it.destination.route })
+        assertEquals(retained, nav.libraries().single().id)
     }
 }

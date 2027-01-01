@@ -1,6 +1,7 @@
 package `in`.jphe.storyvox.navigation
 
 import androidx.navigation.NavController
+import androidx.navigation.NavGraph.Companion.findStartDestination
 
 /**
  * A bottom-bar tab switch. Every screen above the Library is popped (with its state saved for when its tab comes back), then [target]
@@ -26,4 +27,16 @@ internal fun NavController.navigateToTab(target: String) {
  */
 internal fun NavController.navigateForIntent(route: String) {
     if (route == StoryvoxRoutes.LIBRARY) navigateToTab(route) else navigate(route)
+}
+
+/**
+ * #1909 follow-up: the in-screen Browse shortcuts ("Browse the realms", "Browse more", and the TechEmpower home's Browse). Browse is a
+ * bottom-bar tab, so a shortcut to it should leave the back stack as the Browse tab does.
+ */
+internal fun NavController.openBrowse() {
+    navigate(StoryvoxRoutes.BROWSE) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
 }
