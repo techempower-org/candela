@@ -35,7 +35,7 @@ CI runs on **GitHub-hosted runners** (`ubuntu-latest`; free for this public repo
 
 **Browse filters**: Sources declare `filterDimensions()` returning `List<FilterDimension>` (Sort, Select, TagSet, NumberRange, DateRange, Toggle, Text). `DynamicFilterSheet` renders them generically. Sources implement `applyFilters(base, state)` to translate UI state → `SearchQuery`.
 
-**Voice never sends, buys or deletes**: anything that sends, buys or deletes stays out of voice (`feature/voice/`) without the owner's own word on the issue or PR. A spoken "take this off my wishlist" is answered, never performed: the loop opens that shelf in the Library and says removing is done on the screen; deleting stays a tap. Mechanism: `VoiceNoDeleteTest` fails when a voice source calls any data-layer delete name (#1909).
+**Voice never sends, buys or deletes**: anything that sends, buys or deletes stays out of voice (`feature/voice/`) without the owner's own word on the issue or PR. A spoken "take this off my wishlist" is answered, never performed: the loop opens that shelf in the Library and says removing is done on the screen; deleting stays a tap. Mechanism: `VoiceNoDeleteTest` fails when a voice source calls any delete name read from core-data's main sources (#1909); send/buy: none yet (2027-01-01).
 
 **Navigation**: `StoryvoxNavHost.kt` defines all routes as `StoryvoxRoutes` constants. Bottom bar: Playing, Library, Browse, Voices, Settings.
 

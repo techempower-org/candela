@@ -7,7 +7,7 @@ import java.io.File
 
 /**
  * #1909 (CLAUDE.md: anything that sends, buys or deletes stays out of voice without the owner's own word): no voice source calls a
- * delete. The names are read from the data layer itself (every DAO and repository function whose @Query is a DELETE or that is
+ * delete. The names are read from the data layer itself (every core-data main source: each function whose @Query is a DELETE or that is
  * annotated @Delete, every function named remove* / delete* / clear* / purge* / drop* / wipe* / erase*, and ShelfRepository.toggle,
  * which removes a showing row), so a new delete in the data layer is covered without editing this test.
  */
@@ -25,8 +25,7 @@ class VoiceNoDeleteTest {
 
     private fun deleteNames(): Set<String> {
         val names = mutableSetOf("toggle")
-        val data = kotlinFiles("core-data/src/main/kotlin/in/jphe/storyvox/data/db/dao") +
-            kotlinFiles("core-data/src/main/kotlin/in/jphe/storyvox/data/repository")
+        val data = kotlinFiles("core-data/src/main/kotlin")   // r3: all of core-data (WalletStore.clearMaterialized, SessionHydrator.clear)
         for (f in data) {
             val s = code(f.readText())
             Regex("@(?:Delete\\b|Query\\(\\s*(?:\"\"\")?\"?\\s*DELETE\\b)[\\s\\S]*?\\bfun\\s+(\\w+)").findAll(s).forEach { names += it.groupValues[1] }
@@ -44,6 +43,8 @@ class VoiceNoDeleteTest {
     @Test fun `the delete names are read from the data layer`() {
         val names = deleteNames()
         for (n in listOf("remove", "clearForFiction", "removeFromLibrary", "toggle")) assertTrue("missing $n in $names", n in names)
+        // r3: every core-data source, not only the DAOs and repositories (WalletStore, SessionHydrator)
+        for (n in listOf("clearMaterialized", "clear")) assertTrue("missing $n in $names", n in names)
     }
 
     @Test fun `the scan sees a delete call and passes the open-the-shelf answer`() {
