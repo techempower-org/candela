@@ -108,4 +108,17 @@ class IntentNavigationTest {
         assertEquals(listOf(null, libraryPattern, StoryvoxRoutes.NOTES), nav.currentBackStack.value.map { it.destination.route })
         assertEquals(retained, nav.libraries().single().id)
     }
+
+    // review thread 5119085929: Library → Browse tab → a book under Browse, then a Browse shortcut. Browse is already on the stack, so
+    // the shortcut must go back to it, not save [Browse, detail] and restore that same stack (which would leave the screen unchanged).
+    @Test fun `a Browse shortcut with Browse already under the current screen goes back to Browse`() {
+        val nav = nav()
+        val retained = nav.libraries().single().id
+        nav.navigateToTab(StoryvoxRoutes.BROWSE)
+        nav.navigate("detail")
+        assertEquals(listOf(null, libraryPattern, StoryvoxRoutes.BROWSE, "detail"), nav.currentBackStack.value.map { it.destination.route })
+        nav.openBrowse()
+        assertEquals(listOf(null, libraryPattern, StoryvoxRoutes.BROWSE), nav.currentBackStack.value.map { it.destination.route })
+        assertEquals(retained, nav.libraries().single().id)
+    }
 }
