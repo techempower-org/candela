@@ -33,6 +33,7 @@ class IntentNavigationTest {
             })) {}
             composable(StoryvoxRoutes.PLAYING) {}
             composable(StoryvoxRoutes.NOTES) {}
+            composable(StoryvoxRoutes.BROWSE) {}
             composable("detail") {}   // a drill-down screen opened from the Library
         }
     }
@@ -84,5 +85,40 @@ class IntentNavigationTest {
         nav.navigateForIntent(StoryvoxRoutes.PLAYING)
         assertEquals(StoryvoxRoutes.PLAYING, nav.currentDestination?.route)
         assertEquals(1, nav.libraries().size)
+    }
+
+    @Test fun `a Browse shortcut keeps the retained Library under it, and the next Library tap returns to it`() {
+        val nav = nav()
+        val retained = nav.libraries().single().id
+        nav.navigate(StoryvoxRoutes.PLAYING)
+        nav.openBrowse()
+        assertEquals(listOf(null, libraryPattern, StoryvoxRoutes.BROWSE), nav.currentBackStack.value.map { it.destination.route })
+        nav.navigateToTab(StoryvoxRoutes.LIBRARY)
+        assertEquals(listOf(null, libraryPattern), nav.currentBackStack.value.map { it.destination.route })
+        assertEquals(retained, nav.libraries().single().id)
+    }
+
+    @Test fun `a Browse shortcut from a drill-down screen pops it, and Browse is not buried by the next tab`() {
+        val nav = nav()
+        val retained = nav.libraries().single().id
+        nav.navigate("detail")
+        nav.openBrowse()
+        assertEquals(listOf(null, libraryPattern, StoryvoxRoutes.BROWSE), nav.currentBackStack.value.map { it.destination.route })
+        nav.navigateToTab(StoryvoxRoutes.NOTES)
+        assertEquals(listOf(null, libraryPattern, StoryvoxRoutes.NOTES), nav.currentBackStack.value.map { it.destination.route })
+        assertEquals(retained, nav.libraries().single().id)
+    }
+
+    // review thread 5119085929: Library → Browse tab → a book under Browse, then a Browse shortcut. Browse is already on the stack, so
+    // the shortcut must go back to it, not save [Browse, detail] and restore that same stack (which would leave the screen unchanged).
+    @Test fun `a Browse shortcut with Browse already under the current screen goes back to Browse`() {
+        val nav = nav()
+        val retained = nav.libraries().single().id
+        nav.navigateToTab(StoryvoxRoutes.BROWSE)
+        nav.navigate("detail")
+        assertEquals(listOf(null, libraryPattern, StoryvoxRoutes.BROWSE, "detail"), nav.currentBackStack.value.map { it.destination.route })
+        nav.openBrowse()
+        assertEquals(listOf(null, libraryPattern, StoryvoxRoutes.BROWSE), nav.currentBackStack.value.map { it.destination.route })
+        assertEquals(retained, nav.libraries().single().id)
     }
 }

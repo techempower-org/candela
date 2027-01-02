@@ -27,3 +27,15 @@ internal fun NavController.navigateToTab(target: String) {
 internal fun NavController.navigateForIntent(route: String) {
     if (route == StoryvoxRoutes.LIBRARY) navigateToTab(route) else navigate(route)
 }
+
+/**
+ * #1909 follow-up: the in-screen Browse shortcuts ("Browse the realms", "Browse more", and the TechEmpower home's Browse). Browse is a
+ * bottom-bar tab, so a shortcut to it leaves the back stack as the Browse tab does: the retained Library stays under it. These used
+ * to pop to `graph.findStartDestination()`, which is the graph itself here (see [navigateToTab]) and dropped the Library too.
+ *
+ * When Browse is already on the back stack (Library → Browse tab → a book → "Browse more"), the shortcut pops back to it. A tab switch
+ * there would save [Browse, …] under Browse and restore that same stack, leaving the screen unchanged (review thread 5119085929).
+ */
+internal fun NavController.openBrowse() {
+    if (!popBackStack(StoryvoxRoutes.BROWSE, inclusive = false)) navigateToTab(StoryvoxRoutes.BROWSE)
+}

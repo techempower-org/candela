@@ -794,15 +794,8 @@ private fun StoryvoxNavHostContent(
                         // sub-tab. We open BROWSE directly here so the
                         // CTA's verb still matches its destination
                         // exactly.
-                        // Issue #918 — use findStartDestination().id for
-                        // popUpTo (see onSelectTab comment for rationale).
-                        navController.navigate(StoryvoxRoutes.BROWSE) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+                        // Issue #918 / #1909 — see [openBrowse].
+                        navController.openBrowse()
                     },
                     // Issue #437 — Back arrow on the PLAYING destination.
                     // When PLAYING was entered directly (notification tap,
@@ -1094,16 +1087,9 @@ private fun StoryvoxNavHostContent(
                     // no-op `{}` made both buttons dead — the user finished
                     // a book via FictionDetail → Reader and had no path to
                     // Browse without OS-backing out first.
-                    // Issue #918 — use findStartDestination().id for
-                    // popUpTo (see onSelectTab comment for rationale).
+                    // Issue #918 / #1909 — see [openBrowse].
                     onBrowse = {
-                        navController.navigate(StoryvoxRoutes.BROWSE) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+                        navController.openBrowse()
                     },
                     // Issue #437 — Back arrow on deep-linked reader /
                     // audiobook destinations. Falls back to LIBRARY if
@@ -1144,16 +1130,9 @@ private fun StoryvoxNavHostContent(
                     onOpenChat = { fId, prefill -> navController.navigate(StoryvoxRoutes.chat(fId, prefill)) },
                     // Issue #677 follow-up — same onBrowse wiring as the
                     // READER route above. See the comment there.
-                    // Issue #918 — use findStartDestination().id for
-                    // popUpTo (see onSelectTab comment for rationale).
+                    // Issue #918 / #1909 — see [openBrowse].
                     onBrowse = {
-                        navController.navigate(StoryvoxRoutes.BROWSE) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+                        navController.openBrowse()
                     },
                     // Issue #437 — Back arrow on deep-linked reader /
                     // audiobook destinations. Falls back to LIBRARY if
@@ -1882,15 +1861,8 @@ private fun StoryvoxNavHostContent(
                         // so users land on TechEmpower's four-fiction
                         // tile set (Guides / Resources / About /
                         // Donate) immediately.
-                        // Issue #918 — use findStartDestination().id for
-                        // popUpTo (see onSelectTab comment for rationale).
-                        navController.navigate(StoryvoxRoutes.BROWSE) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+                        // Issue #918 / #1909 — see [openBrowse].
+                        navController.openBrowse()
                     },
                     onOpenAbout = {
                         navController.navigate(StoryvoxRoutes.TECHEMPOWER_ABOUT)
